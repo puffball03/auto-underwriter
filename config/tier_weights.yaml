@@ -1,0 +1,25 @@
+# Tier score weights (illustrative, not a rate filing). Weights must cover every factor and sum
+# to 1.0. Each factor is normalized to 0..1 in src/underwriting/domain/scoring.py, so the base
+# score is a weighted sum between 0 and 1.
+#
+# Tiering only. Territory is prohibited in eligibility (N.J.A.C. 11:3-8.12), and sex, age,
+# marital status, credit, occupation and education are excluded from scoring entirely.
+weights:
+  points: 0.40      # insurance eligibility points / 7, capped at 1
+  experience: 0.20  # years licensed: under 3 = 1.0, 3 to 7 = 0.5, over 7 = 0
+  mileage: 0.15     # under 7.5k = 0, 7.5k to 15k = 0.5, over 15k = 1.0
+  vehicle: 0.15     # average of value band and safety rating
+  claims: 0.05      # prior non-at-fault claims / 3, capped at 1
+  territory: 0.05   # garaging ZIP band below
+
+# Garaging ZIP bands, keyed by the ZIP's first three digits. Scores are illustrative.
+territory:
+  default: 0.5
+  zip_prefix_scores:
+    "070": 1.0  # Newark area
+    "071": 1.0  # Newark
+    "073": 1.0  # Jersey City
+    "075": 1.0  # Paterson
+    "079": 0.0  # Morris County
+    "085": 0.0  # Princeton / Mercer
+    "088": 0.0  # Hunterdon / Somerset
