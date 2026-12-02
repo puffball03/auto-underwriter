@@ -66,6 +66,21 @@ class Source(StrEnum):
     VIN = "vin"
 
 
+class EventType(StrEnum):
+    """Canonical driving events; enrichment maps free-text records and disclosures onto these."""
+
+    AT_FAULT_ACCIDENT = "at_fault_accident"
+    RECKLESS_DRIVING = "reckless_driving"
+    SPEEDING_15_PLUS = "speeding_15_plus"
+    SPEEDING_1_TO_14 = "speeding_1_to_14"
+    CARELESS_DRIVING = "careless_driving"
+    FAILURE_TO_YIELD = "failure_to_yield"
+    IMPROPER_PASSING = "improper_passing"
+    NON_AT_FAULT_ACCIDENT = "non_at_fault_accident"
+    COMPREHENSIVE_CLAIM = "comprehensive_claim"
+    DUI = "dui"
+
+
 # ---------- applicant (intake output) ----------
 class DisclosedEvent(DomainModel):
     event_date: date
@@ -106,6 +121,13 @@ class Applicant(DomainModel):
 
 
 # ---------- enrichment ----------
+class DrivingEvent(DomainModel):
+    """A record or disclosure after normalization: the unit points and discrepancies compare."""
+
+    event_date: date
+    event_type: EventType
+
+
 class RecordedEvent(DomainModel):
     event_date: date
     description: NonBlank

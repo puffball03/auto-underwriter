@@ -1,0 +1,24 @@
+# NJ insurance eligibility points (illustrative, not a rate filing).
+# Source: N.J.A.C. 11:3-34. Only the 7-point eligibility threshold and the 5 points for an
+# at-fault accident come from the regulation; the other values are simplified for the lab.
+#
+# Every event type must appear exactly once: under `points` or under `disqualifiers`.
+
+# Events count when they fall on or after the date this many months before the application,
+# up to and including the application date.
+lookback_months: 36
+
+points:
+  at_fault_accident: 5
+  reckless_driving: 5
+  speeding_15_plus: 4      # 15+ mph over the limit
+  speeding_1_to_14: 2      # 1 to 14 mph over the limit
+  careless_driving: 2
+  failure_to_yield: 2
+  improper_passing: 2
+  non_at_fault_accident: 0
+  comprehensive_claim: 0
+
+# Hard disqualifiers carry no points; eligibility rejects the driver outright.
+# (Suspended and revoked licenses are disqualifiers too, but they are a license status, not an event.)
+disqualifiers: [dui]
