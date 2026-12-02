@@ -1,0 +1,61 @@
+[project]
+name = "underwriting"
+version = "0.1.0"
+description = "NJ personal auto underwriting pipeline: four LangGraph agents with tracing and failure handling."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.0",
+    "pyright>=1.1.400",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "pytest-randomly>=3.16",
+    "pytest-rerunfailures>=15.0",
+    "pytest-xdist>=3.6",
+    "ruff>=0.11",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+# ---------- ruff ----------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# Python only: ruff would otherwise format code blocks inside the docs' markdown.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
+
+# ---------- pyright ----------
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"
+
+# ---------- pytest ----------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config -ra"
+xfail_strict = true
+markers = [
+    "slow: hits a real external service such as Foundry via LiteLLM (deselect with -m 'not slow')",
+    "eval: calls a paid API; skipped when AZURE_AI_API_KEY is not set",
+]
+
+# ---------- coverage ----------
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
