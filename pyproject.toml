@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "NJ personal auto underwriting pipeline: four LangGraph agents with tracing and failure handling."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2.10",
+]
 
 [dependency-groups]
 dev = [
@@ -32,6 +34,9 @@ extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["underwriting"]
 
 # ---------- pyright ----------
 [tool.pyright]
