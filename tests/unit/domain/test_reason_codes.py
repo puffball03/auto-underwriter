@@ -15,6 +15,9 @@ REQUIRED_CODES = [
     "VIN_NOT_FOUND",
     "CLAIMS_UNAVAILABLE",
     "BUDGET_EXCEEDED",
+    "LOW_CONFIDENCE",
+    "HIGH_VEHICLE_VALUE",
+    "NEAR_TIER_CUTOFF",
 ]
 
 ESCALATION_PAIRS = [(agent, kind) for agent in Agent for kind in FailureKind]

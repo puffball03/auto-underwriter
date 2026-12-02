@@ -47,12 +47,16 @@ def window_events(
     lookback_months: int,
 ) -> set[tuple[date, EventType]]:
     """The deduplicated union of both sources inside the lookback window, as (date, type) pairs."""
-    window_start = _months_before(application_date, lookback_months)
     return {
         (event.event_date, event.event_type)
         for event in chain(records, disclosures)
-        if window_start <= event.event_date <= application_date
+        if in_lookback(event.event_date, application_date, lookback_months)
     }
+
+
+def in_lookback(event_date: date, application_date: date, lookback_months: int) -> bool:
+    """True from the same day `lookback_months` before the application through the application."""
+    return _months_before(application_date, lookback_months) <= event_date <= application_date
 
 
 def points_for_driver(
