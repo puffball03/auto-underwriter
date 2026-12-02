@@ -36,6 +36,14 @@ class Outcome(StrEnum):
     REFER = "refer"
 
 
+class GuardOutcome(StrEnum):
+    """What the eligibility gate allows; the decision policy picks the final outcome."""
+
+    ELIGIBLE = "eligible"  # approve or refer; never deny
+    REFER = "refer"  # applicant eligible, another listed driver is not
+    DENY = "deny"  # applicant ineligible
+
+
 class Tier(StrEnum):
     PREFERRED = "preferred"
     STANDARD = "standard"
@@ -164,6 +172,15 @@ class EnrichmentResult(DomainModel):
 
 
 # ---------- eligibility ----------
+class DriverHistory(DomainModel):
+    """Eligibility input for one driver: license status plus normalized events from both sources."""
+
+    license_number: NonBlank
+    license_status: LicenseStatus
+    records: list[DrivingEvent] = Field(default_factory=list)
+    disclosures: list[DrivingEvent] = Field(default_factory=list)
+
+
 class DriverEligibility(DomainModel):
     license_number: NonBlank
     points: int = Field(ge=0)
@@ -172,8 +189,11 @@ class DriverEligibility(DomainModel):
 
 
 class EligibilityResult(DomainModel):
+    # drivers[0] is the applicant, in the same order as the application.
     drivers: list[DriverEligibility] = Field(min_length=1, max_length=2)
-    guard_outcome: Outcome
+    guard_outcome: GuardOutcome
+    reason_codes: list[ReasonCode] = Field(default_factory=list)
+    note: str | None = None  # NJ PAIP pointer, set only on a deny
 
 
 # ---------- risk ----------
