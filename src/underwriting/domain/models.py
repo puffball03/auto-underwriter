@@ -154,6 +154,11 @@ class ClaimRecord(DomainModel):
     at_fault: bool
 
 
+class ClaimsHistory(DomainModel):
+    license_number: NonBlank
+    claims: list[ClaimRecord] = Field(default_factory=list)
+
+
 class VehicleRecord(DomainModel):
     vin: NonBlank
     make: NonBlank
