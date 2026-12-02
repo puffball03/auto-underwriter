@@ -39,6 +39,22 @@ def load_points_schedule(path: Path) -> PointsSchedule:
     return PointsSchedule.model_validate(yaml.safe_load(path.read_text()))
 
 
+def window_events(
+    *,
+    records: Iterable[DrivingEvent],
+    disclosures: Iterable[DrivingEvent],
+    application_date: date,
+    lookback_months: int,
+) -> set[tuple[date, EventType]]:
+    """The deduplicated union of both sources inside the lookback window, as (date, type) pairs."""
+    window_start = _months_before(application_date, lookback_months)
+    return {
+        (event.event_date, event.event_type)
+        for event in chain(records, disclosures)
+        if window_start <= event.event_date <= application_date
+    }
+
+
 def points_for_driver(
     *,
     records: Iterable[DrivingEvent],
@@ -46,14 +62,14 @@ def points_for_driver(
     application_date: date,
     schedule: PointsSchedule,
 ) -> int:
-    window_start = _months_before(application_date, schedule.lookback_months)
-    unique_events = {
-        (event.event_date, event.event_type)
-        for event in chain(records, disclosures)
-        if window_start <= event.event_date <= application_date
-    }
+    events = window_events(
+        records=records,
+        disclosures=disclosures,
+        application_date=application_date,
+        lookback_months=schedule.lookback_months,
+    )
     # Disqualifiers are absent from `points`; eligibility handles them, so they add nothing here.
-    return sum(schedule.points.get(event_type, 0) for _, event_type in unique_events)
+    return sum(schedule.points.get(event_type, 0) for _, event_type in events)
 
 
 def _months_before(day: date, months: int) -> date:
