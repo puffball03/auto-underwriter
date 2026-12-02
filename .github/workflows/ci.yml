@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.7"
+
+jobs:
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: ruff check
+        run: uv run --frozen ruff check --output-format=github
+
+      - name: ruff format --check
+        run: uv run --frozen ruff format --check
+
+      - name: pyright
+        run: uv run --frozen pyright
+
+  fast-tests:
+    name: fast-tests
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      # Coverage is reported (terminal and job summary), not gated; the 85% gate is a stretch goal.
+      - name: pytest (fast suite)
+        run: >-
+          uv run --frozen pytest -m "not slow" -n auto
+          --cov=src --cov-report=term-missing
+          --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+
+      # Once UW-27 lands: run `uv run underwrite demo` with fakes and upload traces/ as an artifact.
