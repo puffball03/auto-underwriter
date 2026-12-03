@@ -1,4 +1,5 @@
 import copy
+from datetime import date
 from typing import Any
 
 import pytest
@@ -11,6 +12,8 @@ from underwriting.domain.models import (
     DriverEligibility,
     EnrichmentResult,
     Outcome,
+    RawApplication,
+    RawDisclosure,
     Risk,
     Status,
     Tier,
@@ -353,3 +356,77 @@ def test_case_record_new_case_starts_in_progress():
 
 def test_case_record_new_case_has_no_decision():
     assert CaseRecord(case_id="APP-0001").decision is None
+
+
+# ---------- raw application (intake input) ----------
+RAW_APPLICATION = {
+    "case_id": "APP-0001",
+    "application_date": "2026-11-15",
+    "drivers": [
+        {
+            "full_name": "Dana Whitfield",
+            "date_of_birth": "03/14/1984",
+            "license_number": "W3157 42086 19734",
+            "first_licensed": "2016",
+            "disclosures": [
+                {"date": "06/14/2025", "description": "Speeding ticket, about 10 over"}
+            ],
+        }
+    ],
+    "street": "14 Alexander St",
+    "city": "Princeton",
+    "state": "NJ",
+    "zip": "08540",
+    "vin": "1HGCV1F34MA012345",
+    "annual_mileage": "9,000 miles",
+    "primary_use": "Commute to work",
+}
+
+
+def _raw(**changes: Any) -> RawApplication:
+    return RawApplication.model_validate({**RAW_APPLICATION, **changes})
+
+
+def test_raw_application_keeps_form_text_as_typed():
+    assert _raw().annual_mileage == "9,000 miles"
+
+
+def test_raw_application_parses_application_date():
+    assert _raw().application_date == date(2026, 11, 15)
+
+
+def test_raw_application_allows_a_missing_vin():
+    # A missing required field is intake's to report, so the raw form must still parse.
+    assert _raw(vin=None).vin is None
+
+
+def test_raw_application_optional_fields_default_to_none():
+    assert _raw().ownership is None
+
+
+def test_raw_driver_disclosures_keep_the_applicants_words():
+    assert _raw().drivers[0].disclosures == [
+        RawDisclosure(date="06/14/2025", description="Speeding ticket, about 10 over")
+    ]
+
+
+def test_raw_application_needs_at_least_one_driver():
+    with pytest.raises(ValidationError):
+        _raw(drivers=[])
+
+
+def test_raw_application_allows_at_most_two_drivers():
+    driver = RAW_APPLICATION["drivers"][0]
+
+    with pytest.raises(ValidationError):
+        _raw(drivers=[driver, driver, driver])
+
+
+def test_raw_application_blank_case_id_is_rejected():
+    with pytest.raises(ValidationError):
+        _raw(case_id=" ")
+
+
+def test_raw_application_unknown_field_is_rejected():
+    with pytest.raises(ValidationError):
+        _raw(favourite_color="blue")
