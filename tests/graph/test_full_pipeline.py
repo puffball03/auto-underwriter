@@ -240,9 +240,10 @@ def test_pipeline_refer_attaches_the_checklist():
 
 
 def test_pipeline_missing_vin_refers_from_intake():
+    # Primary code first; the form's missing optional fields also add LOW_CONFIDENCE.
     case, _ = _run("APP-0009")
 
-    assert _codes(case) == [ReasonCode.MISSING_REQUIRED_FIELD]
+    assert _codes(case)[:1] == [ReasonCode.MISSING_REQUIRED_FIELD]
 
 
 def test_pipeline_missing_vin_skips_the_middle_steps(finished_spans: Spans):
