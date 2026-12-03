@@ -1,6 +1,6 @@
 """LLM fakes: stub (canned output), spy (records calls) and exploding (must not be called)."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -122,3 +122,32 @@ class ExplodingLLMClient:
         prompt_version: str | None = None,
     ) -> LLMResult[T]:
         raise AssertionError(self._reason)
+
+
+class SchemaStubLLMClient:
+    """Returns canned output keyed by the requested schema, whatever the role.
+
+    For graph tests, where intake and enrichment both use the extraction role with different
+    schemas. Records each call's schema so a test can count model calls per agent.
+    """
+
+    def __init__(self, responses: Iterable[BaseModel]) -> None:
+        self._responses = {type(response): response for response in responses}
+        self.schemas: list[type[BaseModel]] = []
+
+    def complete[T: BaseModel](
+        self,
+        *,
+        role: LLMRole,
+        messages: list[Message],
+        schema: type[T],
+        timeout_s: float,
+        prompt_version: str | None = None,
+    ) -> LLMResult[T]:
+        self.schemas.append(schema)
+        response = self._responses.get(schema)
+        if not isinstance(response, schema):
+            raise AssertionError(f"SchemaStubLLMClient has no canned {schema.__name__}")
+        return LLMResult[T](
+            parsed=response, model="stub-model", tokens_in=0, tokens_out=0, latency_ms=0.0
+        )

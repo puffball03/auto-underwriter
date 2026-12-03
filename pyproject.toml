@@ -5,6 +5,7 @@ description = "NJ personal auto underwriting pipeline: four LangGraph agents wit
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "langgraph==1.2.22",
     "langsmith[otel]>=0.16",
     "litellm==1.110.0",
     "opentelemetry-sdk>=1.30",
