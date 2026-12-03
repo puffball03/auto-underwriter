@@ -1,0 +1,24 @@
+{
+  "case_id": "APP-0004",
+  "application_date": "2026-11-15",
+  "drivers": [
+    {
+      "full_name": "Tomas Ortega",
+      "date_of_birth": "01/09/1988",
+      "license_number": "O2618 90473 35521",
+      "first_licensed": "2014",
+      "disclosures": []
+    }
+  ],
+  "street": "210 Stelton Rd",
+  "city": "Piscataway",
+  "state": "NJ",
+  "zip": "08854",
+  "vin": "5YJ3E1EA7LF123456",
+  "annual_mileage": "11,500 miles/yr",
+  "primary_use": "commuting",
+  "ownership": "Leased",
+  "anti_theft_devices": null,
+  "phone": "732-555-0192",
+  "email": null
+}

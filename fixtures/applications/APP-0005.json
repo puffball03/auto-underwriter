@@ -1,0 +1,40 @@
+{
+  "case_id": "APP-0005",
+  "application_date": "2026-11-15",
+  "drivers": [
+    {
+      "full_name": "Grace Kim",
+      "date_of_birth": "04/30/1979",
+      "license_number": "K4821 30957 61842",
+      "first_licensed": "2011",
+      "disclosures": []
+    },
+    {
+      "full_name": "Daniel Kim",
+      "date_of_birth": "09/17/2002",
+      "license_number": "K9034 52718 40026",
+      "first_licensed": "2019",
+      "disclosures": [
+        {
+          "date": "09/03/2025",
+          "description": "Rear-ended someone at a red light, my fault"
+        },
+        {
+          "date": "12/11/2024",
+          "description": "Careless driving ticket"
+        }
+      ]
+    }
+  ],
+  "street": "301 Broad St",
+  "city": "Newark",
+  "state": "NJ",
+  "zip": "07102",
+  "vin": "3VW2B7AJ6HM098765",
+  "annual_mileage": "8,000",
+  "primary_use": "Pleasure",
+  "ownership": "Owned",
+  "anti_theft_devices": null,
+  "phone": null,
+  "email": "grace.kim@example.com"
+}

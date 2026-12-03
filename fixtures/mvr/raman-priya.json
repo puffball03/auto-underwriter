@@ -1,0 +1,16 @@
+{
+  "license_number": "R7740 16285 53390",
+  "license_status": "valid",
+  "events": [
+    {
+      "event_date": "2025-03-02",
+      "description": "ACCIDENT - DRIVER AT FAULT",
+      "source": "mvr"
+    },
+    {
+      "event_date": "2024-08-19",
+      "description": "39:4-98 SPEEDING 1-14 MPH OVER LIMIT",
+      "source": "mvr"
+    }
+  ]
+}

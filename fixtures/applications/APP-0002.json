@@ -1,0 +1,29 @@
+{
+  "case_id": "APP-0002",
+  "application_date": "2026-11-15",
+  "drivers": [
+    {
+      "full_name": "Marcus Bell",
+      "date_of_birth": "11/02/1990",
+      "license_number": "B5092 71643 28815",
+      "first_licensed": "2009",
+      "disclosures": [
+        {
+          "date": "05/16/2025",
+          "description": "DUI arrest"
+        }
+      ]
+    }
+  ],
+  "street": "88 Hamilton Ave",
+  "city": "Trenton",
+  "state": "NJ",
+  "zip": "08608",
+  "vin": "2T1BURHE5JC054321",
+  "annual_mileage": "12000",
+  "primary_use": "commute",
+  "ownership": null,
+  "anti_theft_devices": null,
+  "phone": "609-555-0177",
+  "email": null
+}

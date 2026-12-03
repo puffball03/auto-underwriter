@@ -1,0 +1,29 @@
+{
+  "case_id": "APP-0006",
+  "application_date": "2026-11-15",
+  "drivers": [
+    {
+      "full_name": "Jordan Pace",
+      "date_of_birth": "12/05/2001",
+      "license_number": "P6153 28490 77012",
+      "first_licensed": "2024",
+      "disclosures": [
+        {
+          "date": "04/22/2025",
+          "description": "Speeding ticket on the Parkway, 20 over"
+        }
+      ]
+    }
+  ],
+  "street": "77 River St",
+  "city": "Hoboken",
+  "state": "NJ",
+  "zip": "07030",
+  "vin": "1G1YB2D47N5104321",
+  "annual_mileage": "18,000 miles",
+  "primary_use": "Pleasure and some commuting",
+  "ownership": "Financed",
+  "anti_theft_devices": "GPS tracker",
+  "phone": "201-555-0118",
+  "email": null
+}
