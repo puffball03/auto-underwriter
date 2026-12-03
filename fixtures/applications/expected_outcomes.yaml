@@ -1,9 +1,16 @@
 # Expected result per mock application, reused by the end-to-end tests (UW-28).
 # tier is asserted only for approvals; fault is the FAULT_INJECTION spec the case runs with.
+# reason_codes are exact and in order. LOW_CONFIDENCE comes from confidence below 0.70: each
+# blank optional field costs 0.15 and each discrepancy 0.25 (APP-0002 and 0009 leave three
+# optional fields blank; APP-0004 leaves two and has a discrepancy).
 APP-0001: {outcome: approve, tier: preferred, reason_codes: [], fault: null}
-APP-0002: {outcome: deny, tier: null, reason_codes: [DISQUALIFIER_DUI], fault: null}
+APP-0002: {outcome: deny, tier: null, reason_codes: [DISQUALIFIER_DUI, LOW_CONFIDENCE], fault: null}
 APP-0003: {outcome: deny, tier: null, reason_codes: [INELIGIBLE_POINTS], fault: null}
-APP-0004: {outcome: refer, tier: null, reason_codes: [MATERIAL_DISCREPANCY], fault: null}
+APP-0004:
+  outcome: refer
+  tier: null
+  reason_codes: [MATERIAL_DISCREPANCY, LOW_CONFIDENCE]
+  fault: null
 APP-0005: {outcome: refer, tier: null, reason_codes: [HOUSEHOLD_DRIVER_INELIGIBLE], fault: null}
 APP-0006: {outcome: approve, tier: nonstandard, reason_codes: [], fault: null}
 APP-0007:
@@ -16,4 +23,8 @@ APP-0008:
   tier: preferred
   reason_codes: []
   fault: "risk_scoring:timeout:APP-0008:once"
-APP-0009: {outcome: refer, tier: null, reason_codes: [MISSING_REQUIRED_FIELD], fault: null}
+APP-0009:
+  outcome: refer
+  tier: null
+  reason_codes: [MISSING_REQUIRED_FIELD, LOW_CONFIDENCE]
+  fault: null
