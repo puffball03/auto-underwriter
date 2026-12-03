@@ -144,14 +144,14 @@ LITELLM_ERRORS = [
 def test_routes_extraction_uses_haiku():
     assert load_routes(ROUTES_FILE)["model_list"][0] == {
         "model_name": "extraction",
-        "litellm_params": {"model": "azure_ai/claude-haiku-4-5"},
+        "litellm_params": {"model": "azure_ai/claude-haiku-5-5"},  # the Foundry deployment name
     }
 
 
 def test_routes_reasoning_uses_sonnet():
     assert load_routes(ROUTES_FILE)["model_list"][1] == {
         "model_name": "reasoning",
-        "litellm_params": {"model": SONNET},
+        "litellm_params": {"model": "azure_ai/claude-sonnet-5-5"},  # the Foundry deployment name
     }
 
 

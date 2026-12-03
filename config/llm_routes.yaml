@@ -1,11 +1,12 @@
 # Logical LLM roles -> LiteLLM Router model groups (Claude on Microsoft Foundry).
 # Agents ask for a role, never a deployment. Credentials come from AZURE_AI_API_KEY and
-# AZURE_AI_API_BASE at startup; never put them here.
+# AZURE_AI_API_BASE at startup; never put them here. Model names are the Foundry deployment
+# names (Deployments page in the Foundry portal), not the marketing model names.
 model_list:
   - model_name: extraction
-    litellm_params: { model: azure_ai/claude-haiku-4-5 }
+    litellm_params: { model: azure_ai/claude-haiku-5-5 }
   - model_name: reasoning
-    litellm_params: { model: azure_ai/claude-sonnet-4-5 }
+    litellm_params: { model: azure_ai/claude-sonnet-5-5 }
   # stretch: extraction_fallback (third-provider small model deployment)
 router_settings:
   # One retry layer, ours (reliability/retry.py): a timeout costs 3 calls, not 9.
