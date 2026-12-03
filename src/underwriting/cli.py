@@ -43,6 +43,7 @@ from underwriting.domain.scoring import load_tier_config
 from underwriting.graph.build import run_case
 from underwriting.graph.nodes import PipelineDeps
 from underwriting.ports.llm import LLMClient
+from underwriting.tracing.cost import load_pricing
 from underwriting.tracing.exporter import CourseFormatSpanExporter
 from underwriting.tracing.setup import TracingHandle, configure_tracing
 
@@ -187,7 +188,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{FAULT_ENV_VAR}={faults}")
     print()
 
-    exporter = CourseFormatSpanExporter()
+    exporter = CourseFormatSpanExporter(pricing=load_pricing(CONFIG / "pricing.yaml"))
     tracing = configure_tracing(exporter)
     try:
         with SqliteCaseRepository(args.db) as repository:
