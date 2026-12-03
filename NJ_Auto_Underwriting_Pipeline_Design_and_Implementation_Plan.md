@@ -9,7 +9,7 @@ A four-agent LangGraph pipeline underwrites New Jersey personal auto application
 - **In scope:** new business only, 1 vehicle, up to 2 drivers, NJ rules (illustrative, not an actual rate filing).
 - **Outputs:** decision (approve / deny / refer), tier (preferred / standard / nonstandard, none on deny), risk score 0 to 1 (none on deny), reason codes, rationale, reviewer checklist on refer.
 - **Out of scope:** premiums and pricing, renewals and policy changes, multi-vehicle households, live production data.
-- **Stack:** Python 3.12, LangGraph, LiteLLM (SDK + Router) on Microsoft Foundry (Claude Haiku 4.5 for extraction, Claude Sonnet 4.5 for reasoning), OpenTelemetry via LangGraph's built-in tracing (langsmith SDK in OTel-only mode, no LangSmith account), SQLite, pytest, GitHub Actions on a private repo.
+- **Stack:** Python 3.12, LangGraph, LiteLLM (SDK + Router) on Microsoft Foundry (Claude Haiku 5.5 for extraction, Claude Sonnet 5.5 for reasoning), OpenTelemetry via LangGraph's built-in tracing (langsmith SDK in OTel-only mode, no LangSmith account), SQLite, pytest, GitHub Actions on a private repo.
 - **Guiding principle:** the LLM reasons and explains; deterministic code decides anything legal or numeric. No model output can move a case across the eligibility line, and no model output chooses the outcome.
 - **Stretch goals** (built only after the UW-29 failure demo is green, in this order): PII redaction, extraction fallback model, pyright strict, checkpointer resume, 85% coverage gate. Until then pyright runs in basic mode and coverage is reported, not gated.
 
@@ -141,9 +141,9 @@ class CaseRepository(Protocol):
 ```yaml
 model_list:
   - model_name: extraction
-    litellm_params: { model: azure_ai/claude-haiku-4-5 }
+    litellm_params: { model: azure_ai/claude-haiku-5-5 }
   - model_name: reasoning
-    litellm_params: { model: azure_ai/claude-sonnet-4-5 }
+    litellm_params: { model: azure_ai/claude-sonnet-5-5 }
   # stretch: extraction_fallback (third-provider small model deployment)
 router_settings:
   num_retries: 0
@@ -199,7 +199,7 @@ Spans come from LangGraph's built-in tracing: LangGraph's callbacks feed the lan
   "duration_ms": 1840, "tokens_used": 612, "timestamp": "2026-12-03T14:22:03Z",
   "trace_id": "...", "span_id": "...", "parent_span_id": "...",
   "case_id": "APP-0006", "attempt": 1, "attempts_total": 1, "status": "ok", "error_type": null,
-  "model": "azure_ai/claude-sonnet-4-5", "tokens_in": 410, "tokens_out": 202,
+  "model": "azure_ai/claude-sonnet-5-5", "tokens_in": 410, "tokens_out": 202,
   "cost_usd": 0.0042, "litellm_cost_usd": 0.0042, "prompt_version": "risk_v1"
 }
 ```
