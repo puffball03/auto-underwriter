@@ -31,6 +31,7 @@ trace.set_tracer_provider(_provider)  # once per process (each xdist worker has 
 @pytest.fixture
 def finished_spans() -> Callable[[], list[ReadableSpan]]:
     """Returns a function giving the spans finished during this test, in end order."""
+    get_cached_client().flush()  # let earlier tests' spans land before clearing them
     _SPANS.clear()
 
     def collect() -> list[ReadableSpan]:
