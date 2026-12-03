@@ -89,6 +89,40 @@ class EventType(StrEnum):
     DUI = "dui"
 
 
+# ---------- raw application (intake input) ----------
+# The form as submitted: free text, typed however the applicant typed it. Intake normalizes it
+# into Applicant and reports missing required fields, so nothing here is required beyond what
+# the system itself stamps (case id, application date) and at least one driver.
+class RawDisclosure(DomainModel):
+    date: str  # as typed, e.g. "06/14/2025"
+    description: str  # the applicant's own words
+
+
+class RawDriver(DomainModel):
+    full_name: str | None = None
+    date_of_birth: str | None = None
+    license_number: str | None = None
+    first_licensed: str | None = None  # e.g. "2016"
+    disclosures: list[RawDisclosure] | None = None
+
+
+class RawApplication(DomainModel):
+    case_id: NonBlank
+    application_date: date  # stamped on submission; anchors the 36-month lookback
+    drivers: list[RawDriver] = Field(min_length=1, max_length=2)
+    street: str | None = None
+    city: str | None = None
+    state: str | None = None
+    zip: str | None = None
+    vin: str | None = None
+    annual_mileage: str | None = None  # e.g. "9,000 miles"
+    primary_use: str | None = None
+    ownership: str | None = None
+    anti_theft_devices: str | None = None
+    phone: str | None = None
+    email: str | None = None
+
+
 # ---------- applicant (intake output) ----------
 class DisclosedEvent(DomainModel):
     event_date: date

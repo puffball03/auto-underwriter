@@ -1,0 +1,24 @@
+{
+  "case_id": "APP-0001",
+  "application_date": "2026-11-15",
+  "drivers": [
+    {
+      "full_name": "Dana Whitfield",
+      "date_of_birth": "03/14/1984",
+      "license_number": "W3157 42086 19734",
+      "first_licensed": "2016",
+      "disclosures": []
+    }
+  ],
+  "street": "14 Alexander St",
+  "city": "Princeton",
+  "state": "NJ",
+  "zip": "08540",
+  "vin": "1HGCV1F34MA012345",
+  "annual_mileage": "9,000 miles",
+  "primary_use": "Commute to work",
+  "ownership": "Financed",
+  "anti_theft_devices": "Factory alarm",
+  "phone": "609-555-0141",
+  "email": "dana.whitfield@example.com"
+}

@@ -1,0 +1,19 @@
+# Expected result per mock application, reused by the end-to-end tests (UW-28).
+# tier is asserted only for approvals; fault is the FAULT_INJECTION spec the case runs with.
+APP-0001: {outcome: approve, tier: preferred, reason_codes: [], fault: null}
+APP-0002: {outcome: deny, tier: null, reason_codes: [DISQUALIFIER_DUI], fault: null}
+APP-0003: {outcome: deny, tier: null, reason_codes: [INELIGIBLE_POINTS], fault: null}
+APP-0004: {outcome: refer, tier: null, reason_codes: [MATERIAL_DISCREPANCY], fault: null}
+APP-0005: {outcome: refer, tier: null, reason_codes: [HOUSEHOLD_DRIVER_INELIGIBLE], fault: null}
+APP-0006: {outcome: approve, tier: nonstandard, reason_codes: [], fault: null}
+APP-0007:
+  outcome: refer
+  tier: null
+  reason_codes: [ESCALATED_RISK_SCORING_TIMEOUT]
+  fault: "risk_scoring:timeout:APP-0007:always"
+APP-0008:
+  outcome: approve
+  tier: preferred
+  reason_codes: []
+  fault: "risk_scoring:timeout:APP-0008:once"
+APP-0009: {outcome: refer, tier: null, reason_codes: [MISSING_REQUIRED_FIELD], fault: null}

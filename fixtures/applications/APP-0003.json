@@ -1,0 +1,33 @@
+{
+  "case_id": "APP-0003",
+  "application_date": "2026-11-15",
+  "drivers": [
+    {
+      "full_name": "Priya Raman",
+      "date_of_birth": "07/21/1993",
+      "license_number": "R7740 16285 53390",
+      "first_licensed": "2012",
+      "disclosures": [
+        {
+          "date": "03/02/2025",
+          "description": "Rear-ended someone at a red light, my fault"
+        },
+        {
+          "date": "08/19/2024",
+          "description": "Speeding ticket, about 10 over"
+        }
+      ]
+    }
+  ],
+  "street": "5 Speedwell Ave",
+  "city": "Morristown",
+  "state": "NJ",
+  "zip": "07960",
+  "vin": "1FMCU0GD8KUA65432",
+  "annual_mileage": "10,500 mi",
+  "primary_use": "Commute",
+  "ownership": "Owned",
+  "anti_theft_devices": null,
+  "phone": null,
+  "email": "praman@example.com"
+}
