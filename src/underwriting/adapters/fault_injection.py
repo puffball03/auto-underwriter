@@ -142,10 +142,15 @@ class FaultInjectingLLMClient:
         messages: list[Message],
         schema: type[T],
         timeout_s: float,
+        prompt_version: str | None = None,
     ) -> LLMResult[T]:
         self._plan.check(self._agent, self._case_id)
         return self._inner.complete(
-            role=role, messages=messages, schema=schema, timeout_s=timeout_s
+            role=role,
+            messages=messages,
+            schema=schema,
+            timeout_s=timeout_s,
+            prompt_version=prompt_version,
         )
 
 

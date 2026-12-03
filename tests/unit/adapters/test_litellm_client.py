@@ -1,11 +1,13 @@
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import litellm
 import openai
 import pytest
 from litellm import ModelResponse
+from litellm import exceptions as litellm_errors
+from litellm.router import Router
 from litellm.types.utils import Choices, Usage
 from litellm.types.utils import Message as LiteLLMMessage
 from opentelemetry.sdk.trace import ReadableSpan
@@ -106,6 +108,10 @@ def _attribute(spans: list[ReadableSpan], key: str) -> list[object]:
     return [(span.attributes or {}).get(key) for span in spans]
 
 
+def _deployment_params(router: Router, index: int = 0) -> dict[str, Any]:
+    return cast(dict[str, Any], router.registry().all()[index])["litellm_params"]
+
+
 def _routes_with(**router_settings: object) -> dict[str, Any]:
     routes = load_routes(ROUTES_FILE)
     return {**routes, "router_settings": {**routes["router_settings"], **router_settings}}
@@ -124,13 +130,13 @@ def _mocked_routes(content: str) -> dict[str, Any]:
 
 
 LITELLM_ERRORS = [
-    pytest.param(litellm.Timeout, TimeoutError, id="timeout"),
-    pytest.param(litellm.RateLimitError, RateLimitError, id="429"),
-    pytest.param(litellm.InternalServerError, ServerError, id="500"),
-    pytest.param(litellm.ServiceUnavailableError, ServerError, id="503"),
-    pytest.param(litellm.APIConnectionError, ServerError, id="connection"),
-    pytest.param(litellm.BadRequestError, LLMRequestError, id="400"),
-    pytest.param(litellm.AuthenticationError, LLMRequestError, id="401"),
+    pytest.param(litellm_errors.Timeout, TimeoutError, id="timeout"),
+    pytest.param(litellm_errors.RateLimitError, RateLimitError, id="429"),
+    pytest.param(litellm_errors.InternalServerError, ServerError, id="500"),
+    pytest.param(litellm_errors.ServiceUnavailableError, ServerError, id="503"),
+    pytest.param(litellm_errors.APIConnectionError, ServerError, id="connection"),
+    pytest.param(litellm_errors.BadRequestError, LLMRequestError, id="400"),
+    pytest.param(litellm_errors.AuthenticationError, LLMRequestError, id="401"),
 ]
 
 
@@ -160,7 +166,7 @@ def test_routes_have_no_fallbacks():
 
 # ---------- build_router ----------
 def test_build_router_serves_both_roles():
-    assert set(build_router(load_routes(ROUTES_FILE), ENV).model_names) == {
+    assert set(build_router(load_routes(ROUTES_FILE), ENV).registry().names(kind="group_set")) == {
         "extraction",
         "reasoning",
     }
@@ -173,13 +179,13 @@ def test_build_router_keeps_retries_off():
 def test_build_router_reads_api_key_from_env():
     router = build_router(load_routes(ROUTES_FILE), ENV)
 
-    assert router.model_list[0]["litellm_params"]["api_key"] == "test-key"
+    assert _deployment_params(router)["api_key"] == "test-key"
 
 
 def test_build_router_reads_api_base_from_env():
     router = build_router(load_routes(ROUTES_FILE), ENV)
 
-    assert router.model_list[0]["litellm_params"]["api_base"] == "https://foundry.invalid"
+    assert _deployment_params(router)["api_base"] == "https://foundry.invalid"
 
 
 @pytest.mark.parametrize(
@@ -346,7 +352,7 @@ def test_litellm_client_error_is_not_a_litellm_type(
 
 
 def test_litellm_client_server_error_keeps_status_code():
-    client, _ = _client(_litellm_error(litellm.ServiceUnavailableError))
+    client, _ = _client(_litellm_error(litellm_errors.ServiceUnavailableError))
 
     with pytest.raises(ServerError) as caught:
         _complete(client)
@@ -355,7 +361,7 @@ def test_litellm_client_server_error_keeps_status_code():
 
 
 def test_litellm_client_request_error_keeps_status_code():
-    client, _ = _client(_litellm_error(litellm.AuthenticationError))
+    client, _ = _client(_litellm_error(litellm_errors.AuthenticationError))
 
     with pytest.raises(LLMRequestError) as caught:
         _complete(client)
@@ -403,7 +409,7 @@ def test_litellm_client_span_reports_prompt_version(finished_spans: Spans):
 
 
 def test_litellm_client_failed_call_span_has_error_status(finished_spans: Spans):
-    client, _ = _client(_litellm_error(litellm.Timeout))
+    client, _ = _client(_litellm_error(litellm_errors.Timeout))
     with pytest.raises(TimeoutError):
         _complete(client)
 
