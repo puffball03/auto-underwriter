@@ -64,4 +64,15 @@ jobs:
           --cov=src --cov-report=term-missing
           --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
 
-      # Once UW-27 lands: run `uv run underwrite demo` with fakes and upload traces/ as an artifact.
+      # All nine mock applications with the offline model (no keys in CI); fails on any outcome
+      # that differs from fixtures/applications/expected_outcomes.yaml.
+      - name: underwrite demo (offline)
+        run: uv run --frozen underwrite demo --offline --traces-dir traces
+
+      - name: Upload demo traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-traces
+          path: traces/
+          if-no-files-found: error
