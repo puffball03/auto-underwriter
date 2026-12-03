@@ -205,6 +205,11 @@ class CourseFormatSpanExporter(SpanExporter):
             "cost_usd": _rounded(cost),
             "litellm_cost_usd": _rounded(sum(litellm_costs) if litellm_costs else None),
             "prompt_version": last_llm.get(f"{_META}prompt_version"),
+            # Each attempt in start order: the Part 5 evidence of retry, then recover or escalate.
+            "attempts": [
+                _attempt_entry(attempt)
+                for attempt in sorted(attempts, key=lambda span: span.start_time or 0)
+            ],
         }
 
     def _cost(self, llm_calls: list[ReadableSpan]) -> float | None:
@@ -246,11 +251,12 @@ class CourseFormatSpanExporter(SpanExporter):
 
     def summary_table(self, case_id: str) -> str:
         records = self.records(case_id)
-        rows = [_row(record) for record in records]
+        groups = [[_row(record), *_attempt_rows(record)] for record in records]
         steps = {record["step"] for record in records}
         if "risk_assessment" not in steps and _denied(records):
             # Risk scoring was skipped by the deny branch: say so, never invent a span.
-            rows.insert(_after_eligibility(records), "risk_scoring: not run (deny)")
+            groups.insert(_after_eligibility(records), ["risk_scoring: not run (deny)"])
+        rows = [row for group in groups for row in group]
         header = (
             f"{'step':<16} {'agent':<22} {'att':>3} {'status':<6} {'ms':>9} "
             f"{'tokens':>7} {'cost':>9} {'litellm':>9}"
@@ -287,20 +293,73 @@ def _counted_attempts(
     descendants: list[ReadableSpan],
     children: dict[int, list[ReadableSpan]],
 ) -> list[ReadableSpan]:
-    """The attempts that made an LLM call; else the agent's direct attempts (lookups)."""
+    """The retry sequence that made the LLM call; else the agent's direct attempts (lookups).
+
+    Lookup and LLM attempts share a span name (``enrichment.attempt``), so the LLM sequence is
+    found by time: it opens at the latest attempt 1 starting no later than the first attempt
+    that called the LLM, and runs to the end. Attempts that failed before calling the LLM (an
+    injected timeout, seen live on APP-0008) stay in; earlier lookups stay out, because the
+    mapping call starts only after every lookup has finished.
+    """
     attempts = [span for span in descendants if _is_attempt(span)]
     with_llm = [
         attempt
         for attempt in attempts
         if any(_is_llm(span) for span in _descendants(attempt, children))
     ]
+    if with_llm:
+        first_llm = min(with_llm, key=_start)
+        openers = [
+            attempt
+            for attempt in attempts
+            if _attempt_number(attempt) == 1 and _start(attempt) <= _start(first_llm)
+        ]
+        opened = _start(max(openers, key=_start, default=first_llm))
+        return sorted((attempt for attempt in attempts if _start(attempt) >= opened), key=_end)
     context = agent.get_span_context()
     direct = [
         attempt
         for attempt in attempts
         if context and attempt.parent and attempt.parent.span_id == context.span_id
     ]
-    return sorted(with_llm or direct, key=_end)
+    return sorted(direct, key=_end)
+
+
+def _start(span: ReadableSpan) -> int:
+    return span.start_time or 0
+
+
+def _attempt_number(span: ReadableSpan) -> int:
+    return int(_attributes(span).get(f"{_META}retry.attempt", 1))
+
+
+def _attempt_entry(span: ReadableSpan) -> dict[str, Any]:
+    attributes = _attributes(span)
+    error_type = attributes.get(f"{_META}error_type")
+    failed = span.status.status_code is StatusCode.ERROR or error_type is not None
+    return {
+        "name": span.name,
+        "attempt": int(attributes.get(f"{_META}retry.attempt", 1)),
+        "status": "error" if failed else "ok",
+        "error_type": error_type,
+        "duration_ms": ((span.end_time or 0) - (span.start_time or 0)) / 1e6,
+        "backoff_ms": float(attributes.get(f"{_META}retry.backoff_ms", 0.0)),
+    }
+
+
+def _attempt_rows(record: dict[str, Any]) -> list[str]:
+    """One indented line per attempt, only under a step that needed more than one."""
+    if record["attempts_total"] <= 1:
+        return []
+    rows: list[str] = []
+    for entry in record["attempts"]:
+        mark = "✗" if entry["status"] == "error" else "✓"
+        backoff = f"  after {entry['backoff_ms']:.0f} ms backoff" if entry["backoff_ms"] else ""
+        rows.append(
+            f"  {entry['name']} {entry['attempt']} {mark} {entry['error_type'] or 'ok'}"
+            f"  {entry['duration_ms']:.1f} ms{backoff}"
+        )
+    return rows
 
 
 def _denied(records: list[dict[str, Any]]) -> bool:

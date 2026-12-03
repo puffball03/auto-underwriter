@@ -128,21 +128,37 @@ class _ScriptedRouter:
         return outcome
 
 
-def _risk_agent(case_id: str, *outcomes: ModelResponse | Exception) -> None:
+def _injected_timeout_first[T](call: Callable[[Attempt], T]) -> Callable[[Attempt], T]:
+    """Like FAULT_INJECTION's ``once`` mode: attempt 1 raises before any LLM call is made."""
+
+    def run(attempt: Attempt) -> T:
+        if attempt.number == 1:
+            raise TimeoutError("injected timeout")
+        return call(attempt)
+
+    return run
+
+
+def _risk_agent(
+    case_id: str, *outcomes: ModelResponse | Exception, inject_first_timeout: bool = False
+) -> None:
     """A stand-in risk scoring node: agent span → with_retry attempts → LiteLLM llm spans."""
     client = LiteLLMClient(_ScriptedRouter(*outcomes))
     clock = FakeClock(START)
 
+    def call(_attempt: Attempt) -> object:
+        return client.complete(
+            role="reasoning",
+            messages=[Message(role="user", content="score")],
+            schema=_Score,
+            timeout_s=8.0,
+            prompt_version="risk_v1",
+        )
+
     @agent_span("risk_scoring_agent", case_id=case_id)
     def node(state_slice: dict[str, object]) -> _RiskOut:
         with_retry(
-            lambda _attempt: client.complete(
-                role="reasoning",
-                messages=[Message(role="user", content="score")],
-                schema=_Score,
-                timeout_s=8.0,
-                prompt_version="risk_v1",
-            ),
+            _injected_timeout_first(call) if inject_first_timeout else call,
             agent=Agent.RISK_SCORING,
             budget=CaseBudget(clock, started_at=clock.monotonic()),
             sleeper=FakeSleeper(clock),
@@ -182,9 +198,54 @@ def _enrichment_without_llm(case_id: str, *failures: int) -> None:
     node({"case_id": case_id})
 
 
+def _enrichment_with_llm(case_id: str, *, inject_first_timeout: bool) -> None:
+    """Enrichment that maps descriptions: three first-try lookups, then the LLM mapping call.
+
+    Lookup and mapping attempts are all named enrichment.attempt, as in the real agent.
+    """
+    client = LiteLLMClient(_ScriptedRouter(GOOD))
+    clock = FakeClock(START)
+    budget = CaseBudget(clock, started_at=clock.monotonic())
+
+    def call(_attempt: Attempt) -> object:
+        return client.complete(
+            role="extraction",
+            messages=[Message(role="user", content="map")],
+            schema=_Score,
+            timeout_s=5.0,
+        )
+
+    @agent_span("enrichment_agent", case_id=case_id)
+    def node(state_slice: dict[str, object]) -> dict[str, object]:
+        for _ in range(3):
+            with_retry(
+                _lookup(0), agent=Agent.ENRICHMENT, budget=budget, sleeper=FakeSleeper(clock)
+            )
+        with_retry(
+            _injected_timeout_first(call) if inject_first_timeout else call,
+            agent=Agent.ENRICHMENT,
+            budget=budget,
+            sleeper=FakeSleeper(clock),
+        )
+        return {"mapped": True}
+
+    node({"case_id": case_id})
+
+
+def _attempt_lines(table: str) -> list[list[str]]:
+    """The first four words of each per-attempt line: name, number, mark, error type."""
+    return [line.split()[:4] for line in table.splitlines() if ".attempt " in line]
+
+
 def _line(table: str, prefix: str) -> str:
     """The summary-table line that starts with ``prefix``."""
     return next(line for line in table.splitlines() if line.startswith(prefix))
+
+
+def _line_after(table: str, prefix: str) -> str:
+    """The summary-table line right after the one that starts with ``prefix``."""
+    lines = table.splitlines()
+    return lines[lines.index(_line(table, prefix)) + 1]
 
 
 def _code_step(name: str, case_id: str, output: dict[str, object]) -> None:
@@ -213,6 +274,13 @@ def _record(
 def recovered(finished_spans: Spans) -> Spans:
     """APP-0008 style: a billed malformed answer, then a good one on the repair attempt."""
     _risk_agent("APP-0006", MALFORMED, GOOD)
+    return finished_spans
+
+
+@pytest.fixture
+def injected_once(finished_spans: Spans) -> Spans:
+    """APP-0008 live: an injected timeout (no LLM call) on attempt 1, a good answer on 2."""
+    _risk_agent("APP-0006", GOOD, inject_first_timeout=True)
     return finished_spans
 
 
@@ -261,6 +329,7 @@ def test_exporter_adds_the_audit_fields(recovered: Spans):
         "cost_usd",
         "litellm_cost_usd",
         "prompt_version",
+        "attempts",
     }
 
 
@@ -475,6 +544,70 @@ def test_exporter_lookup_retried_once_reports_attempt_two(finished_spans: Spans)
     assert _record(finished_spans, "APP-0001")["attempt"] == 2
 
 
+# ---------- each attempt (Part 5 evidence) ----------
+def test_exporter_lists_every_attempt_of_an_escalated_agent(escalated: Spans):
+    assert [entry["attempt"] for entry in _record(escalated)["attempts"]] == [1, 2, 3]
+
+
+def test_exporter_marks_every_timed_out_attempt_as_an_error(escalated: Spans):
+    assert [entry["status"] for entry in _record(escalated)["attempts"]] == ["error"] * 3
+
+
+def test_exporter_names_the_error_of_every_timed_out_attempt(escalated: Spans):
+    assert [entry["error_type"] for entry in _record(escalated)["attempts"]] == ["timeout"] * 3
+
+
+def test_exporter_marks_the_recovered_attempt_ok(recovered: Spans):
+    assert [entry["status"] for entry in _record(recovered)["attempts"]] == ["error", "ok"]
+
+
+def test_exporter_names_the_error_of_the_failed_attempt_only(recovered: Spans):
+    assert [entry["error_type"] for entry in _record(recovered)["attempts"]] == [
+        "schema_invalid",
+        None,
+    ]
+
+
+def test_exporter_first_attempt_waited_no_backoff(escalated: Spans):
+    assert _record(escalated)["attempts"][0]["backoff_ms"] == 0.0
+
+
+def test_exporter_attempt_duration_is_milliseconds(escalated: Spans):
+    assert isinstance(_record(escalated)["attempts"][0]["duration_ms"], float)
+
+
+def test_exporter_lists_an_injected_timeout_before_the_recovered_attempt(injected_once: Spans):
+    # Seen live on APP-0008: attempt 1 made no LLM call, so it was left out of the trace.
+    assert [entry["attempt"] for entry in _record(injected_once)["attempts"]] == [1, 2]
+
+
+def test_exporter_marks_the_injected_timeout_failed_and_the_recovery_ok(injected_once: Spans):
+    assert [entry["status"] for entry in _record(injected_once)["attempts"]] == ["error", "ok"]
+
+
+def test_exporter_enrichment_attempts_leave_out_its_lookups(finished_spans: Spans):
+    _enrichment_with_llm("APP-0003", inject_first_timeout=True)
+
+    assert [entry["attempt"] for entry in _record(finished_spans, "APP-0003")["attempts"]] == [
+        1,
+        2,
+    ]
+
+
+def test_exporter_enrichment_attempts_without_a_fault_are_the_llm_call_alone(
+    finished_spans: Spans,
+):
+    _enrichment_with_llm("APP-0003", inject_first_timeout=False)
+
+    assert [entry["attempt"] for entry in _record(finished_spans, "APP-0003")["attempts"]] == [1]
+
+
+def test_exporter_code_step_lists_no_attempts(finished_spans: Spans):
+    _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
+
+    assert _record(finished_spans, "APP-0003")["attempts"] == []
+
+
 # ---------- non-LLM steps ----------
 def test_exporter_code_step_uses_no_tokens(finished_spans: Spans):
     _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
@@ -595,6 +728,49 @@ def test_summary_table_shows_step_costs_to_six_decimals(recovered: Spans):
     table = _exporter(recovered).summary_table("APP-0006")
 
     assert _line(table, "risk_assessment").split()[-2] == f"{RECOVERED_COST:.6f}"
+
+
+def test_summary_table_shows_each_failed_attempt_of_an_escalated_step(escalated: Spans):
+    table = _exporter(escalated).summary_table("APP-0006")
+
+    assert _attempt_lines(table) == [
+        ["risk_scoring.attempt", "1", "✗", "timeout"],
+        ["risk_scoring.attempt", "2", "✗", "timeout"],
+        ["risk_scoring.attempt", "3", "✗", "timeout"],
+    ]
+
+
+def test_summary_table_shows_the_failed_then_recovered_attempt(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _attempt_lines(table) == [
+        ["risk_scoring.attempt", "1", "✗", "schema_invalid"],
+        ["risk_scoring.attempt", "2", "✓", "ok"],
+    ]
+
+
+def test_summary_table_shows_the_injected_timeout_then_the_recovery(injected_once: Spans):
+    table = _exporter(injected_once).summary_table("APP-0006")
+
+    assert _attempt_lines(table) == [
+        ["risk_scoring.attempt", "1", "✗", "timeout"],
+        ["risk_scoring.attempt", "2", "✓", "ok"],
+    ]
+
+
+def test_summary_table_lists_attempts_right_under_their_step(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _line_after(table, "risk_assessment").split()[0] == "risk_scoring.attempt"
+
+
+def test_summary_table_lists_no_attempts_for_steps_that_succeeded_first_time(
+    finished_spans: Spans,
+):
+    _enrichment_without_llm("APP-0001", 0, 0, 0)
+    _code_step("eligibility", "APP-0001", {"guard_outcome": "eligible"})
+
+    assert _attempt_lines(_exporter(finished_spans).summary_table("APP-0001")) == []
 
 
 def test_summary_table_never_invents_a_risk_record_on_a_deny(finished_spans: Spans):
