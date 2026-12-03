@@ -10,8 +10,12 @@ dependencies = [
     "litellm==1.110.0",
     "opentelemetry-sdk>=1.30",
     "pydantic>=2.10",
+    "python-dotenv>=1.0",
     "pyyaml>=6.0",
 ]
+
+[project.scripts]
+underwrite = "underwriting.cli:main"
 
 [dependency-groups]
 dev = [
