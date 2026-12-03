@@ -408,6 +408,12 @@ def test_litellm_client_span_reports_prompt_version(finished_spans: Spans):
     assert _attribute(finished_spans(), "langsmith.metadata.prompt_version") == ["risk_v1"]
 
 
+def test_litellm_client_span_reports_litellm_cost(finished_spans: Spans):
+    _complete(_client(_response(response_cost=0.0042))[0])
+
+    assert _attribute(finished_spans(), "langsmith.metadata.litellm_cost_usd") == [0.0042]
+
+
 def test_litellm_client_failed_call_span_has_error_status(finished_spans: Spans):
     client, _ = _client(_litellm_error(litellm_errors.Timeout))
     with pytest.raises(TimeoutError):
