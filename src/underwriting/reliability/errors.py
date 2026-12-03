@@ -19,6 +19,14 @@ class ServerError(Exception):
         self.status_code = status_code
 
 
+class LLMRequestError(Exception):
+    """The provider rejected the request itself (4xx other than 429); retrying cannot help."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(f"request rejected {status_code}: {message}")
+        self.status_code = status_code
+
+
 class AgentFailed(Exception):
     """An agent call failed for good; the node adapter turns this into an escalation.
 

@@ -31,6 +31,7 @@ class _StubLLM:
         messages: list[Message],
         schema: type[T],
         timeout_s: float,
+        prompt_version: str | None = None,
     ) -> LLMResult[T]:
         return LLMResult[T](
             parsed=schema.model_validate(ANSWER.model_dump()),

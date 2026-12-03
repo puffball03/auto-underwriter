@@ -34,8 +34,13 @@ class LLMClient(Protocol):
         messages: list[Message],
         schema: type[T],
         timeout_s: float,
+        prompt_version: str | None = None,
     ) -> LLMResult[T]:
         """Return output parsed into ``schema``.
+
+        ``prompt_version`` (for example ``risk_v1``) labels the LLM span so a trace names the
+        prompt that produced the answer.
+
 
         Raises TimeoutError, rate-limit and server errors, or pydantic.ValidationError when the
         output does not match ``schema``; the retry layer decides which of these to retry.

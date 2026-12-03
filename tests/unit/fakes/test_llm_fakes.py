@@ -120,6 +120,28 @@ def test_spy_llm_records_timeout():
     assert spy.calls[0].timeout_s == pytest.approx(8.0)
 
 
+def test_spy_llm_records_prompt_version():
+    spy = SpyLLMClient(RESPONSES)
+
+    spy.complete(
+        role="reasoning",
+        messages=MESSAGES,
+        schema=_Reasoning,
+        timeout_s=8.0,
+        prompt_version="risk_v1",
+    )
+
+    assert spy.calls[0].prompt_version == "risk_v1"
+
+
+def test_spy_llm_prompt_version_defaults_to_none():
+    spy = SpyLLMClient(RESPONSES)
+
+    spy.complete(role="reasoning", messages=MESSAGES, schema=_Reasoning, timeout_s=8.0)
+
+    assert spy.calls[0].prompt_version is None
+
+
 def test_spy_llm_records_every_call_in_order():
     spy = SpyLLMClient(RESPONSES)
 

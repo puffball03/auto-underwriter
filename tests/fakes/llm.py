@@ -33,6 +33,7 @@ class StubLLMClient:
         messages: list[Message],
         schema: type[T],
         timeout_s: float,
+        prompt_version: str | None = None,
     ) -> LLMResult[T]:
         if role not in self._responses:
             raise AssertionError(f"StubLLMClient has no canned output for role {role!r}")
@@ -57,6 +58,7 @@ class LLMCall:
     messages: list[Message]
     schema: type[BaseModel]
     timeout_s: float
+    prompt_version: str | None = None
 
     @property
     def prompt_text(self) -> str:
@@ -92,9 +94,16 @@ class SpyLLMClient:
         messages: list[Message],
         schema: type[T],
         timeout_s: float,
+        prompt_version: str | None = None,
     ) -> LLMResult[T]:
-        self.calls.append(LLMCall(role, list(messages), schema, timeout_s))
-        return self._stub.complete(role=role, messages=messages, schema=schema, timeout_s=timeout_s)
+        self.calls.append(LLMCall(role, list(messages), schema, timeout_s, prompt_version))
+        return self._stub.complete(
+            role=role,
+            messages=messages,
+            schema=schema,
+            timeout_s=timeout_s,
+            prompt_version=prompt_version,
+        )
 
 
 class ExplodingLLMClient:
@@ -110,5 +119,6 @@ class ExplodingLLMClient:
         messages: list[Message],
         schema: type[T],
         timeout_s: float,
+        prompt_version: str | None = None,
     ) -> LLMResult[T]:
         raise AssertionError(self._reason)
