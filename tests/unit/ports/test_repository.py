@@ -44,6 +44,18 @@ class _InMemoryRepository:
     def record_decision(self, audit: DecisionAudit) -> None:
         pass
 
+    def get_case(self, case_id: str) -> CaseRecord | None:
+        return self.cases.get(case_id)
+
+    def list_cases(self) -> list[CaseRecord]:
+        return list(self.cases.values())
+
+    def list_referrals(self) -> list[Referral]:
+        return []
+
+    def list_decisions(self) -> list[DecisionAudit]:
+        return []
+
 
 # ---------- Referral ----------
 def test_referral_valid_fields_parse():
