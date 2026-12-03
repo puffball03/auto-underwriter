@@ -182,9 +182,20 @@ def _enrichment_without_llm(case_id: str, *failures: int) -> None:
     node({"case_id": case_id})
 
 
+def _attempt_lines(table: str) -> list[list[str]]:
+    """The first four words of each per-attempt line: name, number, mark, error type."""
+    return [line.split()[:4] for line in table.splitlines() if ".attempt " in line]
+
+
 def _line(table: str, prefix: str) -> str:
     """The summary-table line that starts with ``prefix``."""
     return next(line for line in table.splitlines() if line.startswith(prefix))
+
+
+def _line_after(table: str, prefix: str) -> str:
+    """The summary-table line right after the one that starts with ``prefix``."""
+    lines = table.splitlines()
+    return lines[lines.index(_line(table, prefix)) + 1]
 
 
 def _code_step(name: str, case_id: str, output: dict[str, object]) -> None:
@@ -261,6 +272,7 @@ def test_exporter_adds_the_audit_fields(recovered: Spans):
         "cost_usd",
         "litellm_cost_usd",
         "prompt_version",
+        "attempts",
     }
 
 
@@ -475,6 +487,44 @@ def test_exporter_lookup_retried_once_reports_attempt_two(finished_spans: Spans)
     assert _record(finished_spans, "APP-0001")["attempt"] == 2
 
 
+# ---------- each attempt (Part 5 evidence) ----------
+def test_exporter_lists_every_attempt_of_an_escalated_agent(escalated: Spans):
+    assert [entry["attempt"] for entry in _record(escalated)["attempts"]] == [1, 2, 3]
+
+
+def test_exporter_marks_every_timed_out_attempt_as_an_error(escalated: Spans):
+    assert [entry["status"] for entry in _record(escalated)["attempts"]] == ["error"] * 3
+
+
+def test_exporter_names_the_error_of_every_timed_out_attempt(escalated: Spans):
+    assert [entry["error_type"] for entry in _record(escalated)["attempts"]] == ["timeout"] * 3
+
+
+def test_exporter_marks_the_recovered_attempt_ok(recovered: Spans):
+    assert [entry["status"] for entry in _record(recovered)["attempts"]] == ["error", "ok"]
+
+
+def test_exporter_names_the_error_of_the_failed_attempt_only(recovered: Spans):
+    assert [entry["error_type"] for entry in _record(recovered)["attempts"]] == [
+        "schema_invalid",
+        None,
+    ]
+
+
+def test_exporter_first_attempt_waited_no_backoff(escalated: Spans):
+    assert _record(escalated)["attempts"][0]["backoff_ms"] == 0.0
+
+
+def test_exporter_attempt_duration_is_milliseconds(escalated: Spans):
+    assert isinstance(_record(escalated)["attempts"][0]["duration_ms"], float)
+
+
+def test_exporter_code_step_lists_no_attempts(finished_spans: Spans):
+    _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
+
+    assert _record(finished_spans, "APP-0003")["attempts"] == []
+
+
 # ---------- non-LLM steps ----------
 def test_exporter_code_step_uses_no_tokens(finished_spans: Spans):
     _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
@@ -595,6 +645,40 @@ def test_summary_table_shows_step_costs_to_six_decimals(recovered: Spans):
     table = _exporter(recovered).summary_table("APP-0006")
 
     assert _line(table, "risk_assessment").split()[-2] == f"{RECOVERED_COST:.6f}"
+
+
+def test_summary_table_shows_each_failed_attempt_of_an_escalated_step(escalated: Spans):
+    table = _exporter(escalated).summary_table("APP-0006")
+
+    assert _attempt_lines(table) == [
+        ["risk_scoring.attempt", "1", "✗", "timeout"],
+        ["risk_scoring.attempt", "2", "✗", "timeout"],
+        ["risk_scoring.attempt", "3", "✗", "timeout"],
+    ]
+
+
+def test_summary_table_shows_the_failed_then_recovered_attempt(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _attempt_lines(table) == [
+        ["risk_scoring.attempt", "1", "✗", "schema_invalid"],
+        ["risk_scoring.attempt", "2", "✓", "ok"],
+    ]
+
+
+def test_summary_table_lists_attempts_right_under_their_step(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _line_after(table, "risk_assessment").split()[0] == "risk_scoring.attempt"
+
+
+def test_summary_table_lists_no_attempts_for_steps_that_succeeded_first_time(
+    finished_spans: Spans,
+):
+    _enrichment_without_llm("APP-0001", 0, 0, 0)
+    _code_step("eligibility", "APP-0001", {"guard_outcome": "eligible"})
+
+    assert _attempt_lines(_exporter(finished_spans).summary_table("APP-0001")) == []
 
 
 def test_summary_table_never_invents_a_risk_record_on_a_deny(finished_spans: Spans):
