@@ -59,6 +59,11 @@ def test_reason_code_escalated_covers_every_agent_and_failure_kind(
     assert code.value == f"ESCALATED_{agent.name}_{kind.name}"
 
 
+def test_failure_kind_has_a_request_rejected_kind():
+    # A 4xx the provider will never accept (bad deployment name, bad key) still escalates.
+    assert FailureKind("request_rejected").name == "REQUEST_REJECTED"
+
+
 # ---------- is_escalation ----------
 def test_reason_code_is_escalation_true_for_escalated_code():
     assert ReasonCode.ESCALATED_INTAKE_SCHEMA_INVALID.is_escalation

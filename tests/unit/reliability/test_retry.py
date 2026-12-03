@@ -10,7 +10,12 @@ from tests.fakes.clock import FakeClock, FakeSleeper
 from underwriting.domain.models import Source
 from underwriting.domain.reason_codes import Agent, FailureKind
 from underwriting.ports.enrichment import NotFound, ServiceError
-from underwriting.reliability.errors import AgentFailed, RateLimitError, ServerError
+from underwriting.reliability.errors import (
+    AgentFailed,
+    LLMRequestError,
+    RateLimitError,
+    ServerError,
+)
 from underwriting.reliability.retry import (
     Attempt,
     CaseBudget,
@@ -249,6 +254,41 @@ def test_with_retry_unexpected_error_is_not_retried():
         _run(call)
 
     assert len(call.attempts) == 1
+
+
+# ---------- rejected requests: fail at once, never retry ----------
+def _rejected() -> LLMRequestError:
+    return LLMRequestError(404, "The API deployment claude-haiku-4-5 does not exist.")
+
+
+def test_with_retry_rejected_request_fails_the_agent():
+    # Not retried, but still an agent failure, so the node escalates instead of crashing.
+    assert _failure(_ScriptedCall(_rejected(), "never")).error_type == FailureKind(
+        "request_rejected"
+    )
+
+
+def test_with_retry_rejected_request_is_not_retried():
+    call = _ScriptedCall(_rejected(), "never")
+
+    _failure(call)
+
+    assert len(call.attempts) == 1
+
+
+def test_with_retry_rejected_request_keeps_the_providers_error():
+    rejected = _rejected()
+
+    assert _failure(_ScriptedCall(rejected, "never")).last_error is rejected
+
+
+def test_with_retry_rejected_request_does_not_back_off():
+    clock = FakeClock(START)
+    sleeper = FakeSleeper(clock)
+
+    _failure(_ScriptedCall(_rejected(), "never"), clock=clock, sleeper=sleeper)
+
+    assert sleeper.sleeps == []
 
 
 # ---------- schema repair ----------
