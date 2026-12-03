@@ -7,6 +7,7 @@ so a fixture change updates every consumer at once.
 """
 
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from underwriting.domain.scoring import load_tier_config
 from underwriting.graph.nodes import PipelineDeps
 from underwriting.ports.llm import LLMClient
 from underwriting.ports.repository import CaseRepository
+from underwriting.reliability.retry import RetryPolicy, full_jitter
 
 ROOT = Path(__file__).parents[2]
 FIXTURES = ROOT / "fixtures"
@@ -140,6 +142,8 @@ def deps(
     repository: CaseRepository,
     *,
     faults: str = "",
+    retry_policy: RetryPolicy | None = None,
+    jitter: Callable[[float], float] | None = None,
 ) -> PipelineDeps:
     clock = FakeClock(START)
     fixtures = FixtureEnrichmentService.from_directory(FIXTURES, sleeper=lambda _s: None)
@@ -152,4 +156,6 @@ def deps(
         tier_config=load_tier_config(CONFIG / "tier_weights.yaml"),
         sleeper=FakeSleeper(clock),
         fault_plan=FaultPlan(parse_faults(faults)),
+        retry_policy=retry_policy or RetryPolicy(),
+        jitter=jitter or full_jitter,
     )

@@ -1,8 +1,7 @@
 """Graph: the full pipeline, intake through recommendation, over the fixture world.
 
 Eligibility is code; risk scoring is skipped on a deny; recommendation always explains the
-outcome the decision policy chose. Escalation of failed agents arrives with UW-26, so here a
-failed agent still ends the run with ``needs_review`` and no decision.
+outcome the decision policy chose. Failed agents escalate (see test_escalation.py).
 """
 
 from collections.abc import Callable
@@ -108,11 +107,11 @@ def test_pipeline_risk_scoring_recovers_from_one_timeout(finished_spans: Spans):
     assert _step(finished_spans, "APP-0001", "risk_assessment")["status"] == "ok"
 
 
-def test_pipeline_risk_scoring_exhausted_needs_review():
-    # Escalation to a refer arrives with UW-26; until then the run ends here.
+def test_pipeline_risk_scoring_exhausted_escalates_to_a_refer():
+    # The escalation route itself is covered in test_escalation.py.
     case, _ = _run("APP-0001", faults="risk_scoring:timeout:APP-0001:always")
 
-    assert (case.status, case.decision) == (Status.NEEDS_REVIEW, None)
+    assert _outcome(case) is Outcome.REFER
 
 
 # ---------- recommendation ----------
