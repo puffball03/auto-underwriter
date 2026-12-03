@@ -16,7 +16,12 @@ from pydantic import ValidationError
 from underwriting.domain.reason_codes import Agent, FailureKind
 from underwriting.ports.clock import Clock
 from underwriting.ports.enrichment import ServiceError
-from underwriting.reliability.errors import AgentFailed, RateLimitError, ServerError
+from underwriting.reliability.errors import (
+    AgentFailed,
+    LLMRequestError,
+    RateLimitError,
+    ServerError,
+)
 
 CASE_BUDGET_S = 60.0
 
@@ -64,7 +69,7 @@ def full_jitter(ceiling: float) -> float:
 
 
 def _classify(error: Exception) -> FailureKind | None:
-    """The failure kind of a retryable error; None means do not retry."""
+    """The failure kind of an agent failure; None means a bug, which propagates unchanged."""
     if isinstance(error, TimeoutError):
         return FailureKind.TIMEOUT
     if isinstance(error, RateLimitError):
@@ -75,6 +80,8 @@ def _classify(error: Exception) -> FailureKind | None:
         return FailureKind.SERVICE_ERROR
     if isinstance(error, ValidationError):
         return FailureKind.SCHEMA_INVALID
+    if isinstance(error, LLMRequestError):
+        return FailureKind.REQUEST_REJECTED  # never retried, but still escalated
     return None
 
 
@@ -145,7 +152,8 @@ def with_retry[T](
             last_error, last_kind = error, kind
 
         repair_of = None
-        give_up = number == policy.max_attempts
+        # A request the provider rejects outright fails the same way every time: stop now.
+        give_up = number == policy.max_attempts or last_kind is FailureKind.REQUEST_REJECTED
         if isinstance(last_error, ValidationError):
             give_up = give_up or repaired
             repaired = True

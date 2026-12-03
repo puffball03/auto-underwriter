@@ -126,6 +126,7 @@ class CourseFormatSpanExporter(SpanExporter):
         llm_calls = sorted((span for span in descendants if _is_llm(span)), key=_end)
         attempts = _counted_attempts(agent, descendants, children)
         last_attempt = attempts[-1] if attempts else None
+        error_type = _attributes(last_attempt).get(f"{_META}error_type") if last_attempt else None
         tokens = [_tokens(span) for span in llm_calls]
         tokens_in = sum(count for count, _ in tokens)
         tokens_out = sum(count for _, count in tokens)
@@ -157,10 +158,12 @@ class CourseFormatSpanExporter(SpanExporter):
                 else 1
             ),
             "attempts_total": len(attempts) or 1,
-            "status": "error" if agent.status.status_code is StatusCode.ERROR else "ok",
-            "error_type": (
-                _attributes(last_attempt).get(f"{_META}error_type") if last_attempt else None
-            ),
+            # A failed final attempt means the step failed, even if the agent span ended OK
+            # because the node caught the failure (seen on live LiteLLM rejections).
+            "status": "error"
+            if agent.status.status_code is StatusCode.ERROR or error_type
+            else "ok",
+            "error_type": error_type,
             "model": last_llm.get("gen_ai.request.model"),
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,

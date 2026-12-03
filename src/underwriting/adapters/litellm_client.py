@@ -104,8 +104,10 @@ def _litellm_cost(response: Any) -> float | None:
         return None
 
 
-def _span_outputs(result: LLMResult[BaseModel]) -> dict[str, object]:
+def _span_outputs(result: LLMResult[BaseModel] | None) -> dict[str, object]:
     # langsmith exports usage_metadata on an llm span as gen_ai.usage.* OTel attributes.
+    if result is None:
+        return {}  # the call raised: no output (usage was already recorded as metadata)
     return {
         "parsed": result.parsed.model_dump(mode="json"),
         "usage_metadata": {

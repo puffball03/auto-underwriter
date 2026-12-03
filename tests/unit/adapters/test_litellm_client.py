@@ -414,6 +414,16 @@ def test_litellm_client_span_reports_litellm_cost(finished_spans: Spans):
     assert _attribute(finished_spans(), "langsmith.metadata.litellm_cost_usd") == [0.0042]
 
 
+def test_litellm_client_failed_call_formats_no_outputs(caplog: pytest.LogCaptureFixture):
+    # langsmith hands process_outputs None when the call raised; that must not log a failure.
+    client, _ = _client(_litellm_error(litellm_errors.NotFoundError))
+
+    with pytest.raises(LLMRequestError):
+        _complete(client)
+
+    assert "process_outputs failed" not in caplog.text
+
+
 def test_litellm_client_failed_call_span_has_error_status(finished_spans: Spans):
     client, _ = _client(_litellm_error(litellm_errors.Timeout))
     with pytest.raises(TimeoutError):
