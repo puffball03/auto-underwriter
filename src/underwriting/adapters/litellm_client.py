@@ -142,18 +142,28 @@ class LiteLLMClient:
                 raise _translate(error) from error
             latency_ms = (self._monotonic() - started) * 1000
 
+            tokens_in = response.usage.prompt_tokens
+            tokens_out = response.usage.completion_tokens
+            litellm_cost = _litellm_cost(response)
             run_tree = get_current_run_tree()
             if run_tree is not None:
-                # langsmith exports ls_model_name as gen_ai.request.model.
-                run_tree.metadata["ls_model_name"] = response.model
+                # Recorded before validation: a billed answer that fails validation has no
+                # output, so its usage and cost survive only as metadata on this span.
+                run_tree.metadata["ls_model_name"] = response.model  # → gen_ai.request.model
+                run_tree.metadata["usage_metadata"] = {
+                    "input_tokens": tokens_in,
+                    "output_tokens": tokens_out,
+                    "total_tokens": tokens_in + tokens_out,
+                }
+                run_tree.metadata["litellm_cost_usd"] = litellm_cost
             content = response.choices[0].message.content or ""
             return LLMResult[T](
                 parsed=schema.model_validate_json(content),
                 model=response.model,
-                tokens_in=response.usage.prompt_tokens,
-                tokens_out=response.usage.completion_tokens,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
                 latency_ms=latency_ms,
-                litellm_cost_usd=_litellm_cost(response),
+                litellm_cost_usd=litellm_cost,
             )
 
         traced = traceable(

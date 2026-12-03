@@ -32,7 +32,7 @@ from underwriting.tracing.spans import agent_span
 Spans = Callable[[], list[ReadableSpan]]
 START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 SONNET = "azure_ai/claude-sonnet-4-5"
-STATE_SLICE = {"case_id": "APP-0006", "eligibility_points": 4, "eligible": True}
+STATE_SLICE: dict[str, object] = {"case_id": "APP-0006", "eligibility_points": 4, "eligible": True}
 
 
 class _Score(BaseModel):
