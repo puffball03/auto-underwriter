@@ -115,10 +115,11 @@ def test_graph_intake_exhausted_keeps_the_escalation_code():
     assert case.errors[0].reason_codes == [ReasonCode.ESCALATED_INTAKE_TIMEOUT]
 
 
-def test_graph_intake_exhausted_sets_needs_review():
-    case, _ = _run("APP-0001", faults="intake:timeout:APP-0001:always")
+def test_graph_intake_exhausted_saves_a_needs_review_row():
+    # The row is flagged before escalate_to_human turns the case into a refer.
+    _, repository = _run("APP-0001", faults="intake:timeout:APP-0001:always")
 
-    assert case.status is Status.NEEDS_REVIEW
+    assert Status.NEEDS_REVIEW in [save.status for save in repository.saves]
 
 
 def test_graph_intake_exhausted_skips_enrichment():
@@ -145,7 +146,7 @@ def test_graph_mvr_exhausted_keeps_the_intake_result():
 def test_graph_mvr_exhausted_saves_the_needs_review_row():
     _, repository = _run("APP-0001", faults="mvr:service_error:APP-0001:always")
 
-    assert repository.saves[-1].status is Status.NEEDS_REVIEW
+    assert Status.NEEDS_REVIEW in [save.status for save in repository.saves]
 
 
 # ---------- trace ----------

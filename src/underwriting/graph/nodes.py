@@ -4,7 +4,8 @@ Each node selects its agent's input slice from state, calls the agent inside an 
 (the record the course trace format is built from), writes the result back to the case record
 and upserts the ``cases`` row. An agent that fails after its retries never raises out of the
 graph: its node records an ``AgentError``, sets ``status = needs_review`` and saves the row, so
-every result produced before the failure stays on the record.
+every result produced before the failure stays on the record, and the router sends the case to
+``escalate_to_human``.
 """
 
 import time
@@ -24,11 +25,13 @@ from underwriting.agents.intake import IntakeResult, intake_agent
 from underwriting.agents.recommendation import PROMPT_VERSION as RECOMMENDATION_PROMPT
 from underwriting.agents.recommendation import RecommendationResult, recommendation_agent
 from underwriting.agents.risk_scoring import RiskScoringResult, risk_scoring_agent
-from underwriting.domain.decision_policy import PolicyInputs
+from underwriting.domain.checklist import build_checklist
+from underwriting.domain.decision_policy import PolicyInputs, decide
 from underwriting.domain.eligibility import assess_eligibility
 from underwriting.domain.models import (
     AgentError,
     CaseRecord,
+    Decision,
     EligibilityResult,
     GuardOutcome,
     Outcome,
@@ -43,7 +46,7 @@ from underwriting.ports.clock import Clock
 from underwriting.ports.llm import LLMClient
 from underwriting.ports.repository import CaseRepository, DecisionAudit, Referral
 from underwriting.reliability.errors import AgentFailed
-from underwriting.reliability.retry import CaseBudget, RetryPolicy, with_retry
+from underwriting.reliability.retry import CaseBudget, RetryPolicy, full_jitter, with_retry
 from underwriting.tracing.spans import agent_span
 
 
@@ -58,6 +61,7 @@ class PipelineDeps:
     sleeper: Callable[[float], None] = time.sleep
     fault_plan: FaultPlan | None = None  # the demo's FAULT_INJECTION, if any
     retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
+    jitter: Callable[[float], float] = full_jitter  # backoff jitter; tests pin it
     executor: Executor | None = None  # for enrichment's parallel lookups
 
     def llm_for(self, agent: Agent, case_id: str) -> LLMClient:
@@ -107,6 +111,7 @@ def intake_node(state: PipelineState, deps: PipelineDeps) -> dict[str, object]:
             budget=deps.budget(state),
             sleeper=deps.sleeper,
             policy=deps.retry_policy,
+            jitter=deps.jitter,
         )
 
     try:
@@ -125,10 +130,13 @@ def intake_node(state: PipelineState, deps: PipelineDeps) -> dict[str, object]:
     return {"case": case}
 
 
+ESCALATION = "escalation"  # the escalate_to_human node
+
+
 def route_after_intake(state: PipelineState) -> str:
-    """A failed agent ends the run (escalation arrives with UW-26); missing fields refer."""
+    """A failed agent escalates; missing fields refer through recommendation."""
     if state.case.errors:
-        return END
+        return ESCALATION
     if state.case.applicant is None:
         return "recommendation"  # MISSING_REQUIRED_FIELD: nothing downstream can be trusted
     return "enrichment"
@@ -170,7 +178,7 @@ def enrichment_node(state: PipelineState, deps: PipelineDeps) -> dict[str, objec
 
 
 def route_after_enrichment(state: PipelineState) -> str:
-    return END if state.case.errors else "eligibility_gate"
+    return ESCALATION if state.case.errors else "eligibility_gate"
 
 
 # ---------- eligibility (code, not an agent) ----------
@@ -232,6 +240,7 @@ def risk_scoring_node(state: PipelineState, deps: PipelineDeps) -> dict[str, obj
             budget=deps.budget(state),
             sleeper=deps.sleeper,
             policy=deps.retry_policy,
+            jitter=deps.jitter,
         )
 
     state_slice: dict[str, object] = {
@@ -250,7 +259,7 @@ def risk_scoring_node(state: PipelineState, deps: PipelineDeps) -> dict[str, obj
 
 
 def route_after_risk_scoring(state: PipelineState) -> str:
-    return END if state.case.errors else "recommendation"
+    return ESCALATION if state.case.errors else "recommendation"
 
 
 # ---------- recommendation ----------
@@ -270,13 +279,14 @@ def _policy_inputs(case: CaseRecord) -> PolicyInputs:
 
 
 def _completed_steps(case: CaseRecord) -> list[str]:
+    failed = {error.agent.value for error in case.errors}
     done = {
-        "intake": True,
+        "intake": "intake" not in failed,
         "enrichment": case.enrichment is not None,
         "eligibility": case.eligibility is not None,
         "risk_scoring": case.risk is not None,
     }
-    return [step for step, finished in done.items() if finished]
+    return [step for step, finished in done.items() if finished and step not in failed]
 
 
 def _missing_data(case: CaseRecord) -> list[str]:
@@ -309,6 +319,7 @@ def recommendation_node(state: PipelineState, deps: PipelineDeps) -> dict[str, o
             budget=deps.budget(state),
             sleeper=deps.sleeper,
             policy=deps.retry_policy,
+            jitter=deps.jitter,
         )
 
     try:
@@ -344,4 +355,81 @@ def recommendation_node(state: PipelineState, deps: PipelineDeps) -> dict[str, o
                 missing_data=missing,
             )
         )
+    return {"case": case}
+
+
+def route_after_recommendation(state: PipelineState) -> str:
+    return ESCALATION if state.case.errors else END
+
+
+# ---------- escalation (code, never a model) ----------
+def _escalation_rationale(errors: list[AgentError]) -> str:
+    failures = "; ".join(
+        f"the {error.agent.value.replace('_', ' ')} step failed after {error.attempts} attempts"
+        f" ({error.error_type.value.replace('_', ' ') if error.error_type else 'no attempt'})"
+        for error in errors
+    )
+    budget = (
+        " The case also ran out of its processing time budget."
+        if any(error.budget_exceeded for error in errors)
+        else ""
+    )
+    return f"Escalated to a human reviewer: {failures}.{budget}"
+
+
+def escalation_node(state: PipelineState, deps: PipelineDeps) -> dict[str, object]:
+    """Turn a failed agent into a clearly flagged refer, written by code.
+
+    The reasoning model has no fallback: a different model must not quietly make the decision,
+    so nothing here calls an LLM. The decision policy still assembles the reason codes (the
+    agent's ESCALATED_* code first, then BUDGET_EXCEEDED, then anything else already known).
+    """
+    case = state.case
+    escalations = list(dict.fromkeys(code for error in case.errors for code in error.reason_codes))
+    inputs = _policy_inputs(case).model_copy(update={"escalations": escalations})
+    completed = _completed_steps(case)
+    missing = [*_missing_data(case), *(f"{error.agent.value} result" for error in case.errors)]
+
+    @agent_span("escalate_to_human", case_id=case.case_id)
+    def run(errors: list[dict[str, object]]) -> Decision:
+        policy = decide(inputs)
+        checklist = build_checklist(
+            reason_codes=policy.reason_codes,
+            discrepancies=inputs.discrepancies,
+            completed_steps=completed,
+            missing_data=missing,
+        )
+        return Decision(
+            outcome=policy.outcome,
+            tier=policy.tier,
+            risk_score=policy.risk_score,
+            reason_codes=policy.reason_codes,
+            rationale=_escalation_rationale(case.errors),
+            reviewer_checklist=checklist.items,
+        )
+
+    decision = run([error.model_dump(mode="json") for error in case.errors])
+    case = case.model_copy(update={"decision": decision, "status": Status.COMPLETED})
+    deps.repository.save(case)
+    deps.repository.record_decision(
+        DecisionAudit(
+            case_id=case.case_id,
+            outcome=decision.outcome,
+            tier=decision.tier,
+            risk_score=decision.risk_score,
+            reason_codes=decision.reason_codes,
+            model=None,  # written by code
+            prompt_version=None,
+            decided_at=deps.clock.now(),
+        )
+    )
+    deps.repository.enqueue_referral(
+        Referral(
+            case_id=case.case_id,
+            reason_codes=decision.reason_codes,
+            checklist=decision.reviewer_checklist,
+            completed_steps=completed,
+            missing_data=missing,
+        )
+    )
     return {"case": case}
