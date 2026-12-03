@@ -1,0 +1,20 @@
+# Per-model token prices in USD per million tokens (MTok): the source of truth for cost_usd.
+# Claude on Microsoft Foundry is billed through the Azure Marketplace at Anthropic's standard
+# API rates (converted to Claude Consumption Units at $0.01 each), so these are those rates.
+# Keys are the model names Foundry reports back; a LiteLLM provider prefix such as azure_ai/
+# is ignored when looking a model up. A Foundry "US Data Zone Standard" deployment would add
+# a 1.1x multiplier; our deployments are not priced with it.
+as_of: 2026-12-03
+source: https://platform.claude.com/docs/en/about-claude/pricing
+models:
+  claude-haiku-5-5:
+    input_per_mtok: 0.10
+    output_per_mtok: 0.50
+    # Haiku 5.5 is priced by prompt length: a request over 100,000 input tokens pays these.
+    long_context:
+      above_input_tokens: 100000
+      input_per_mtok: 0.50
+      output_per_mtok: 2.50
+  claude-sonnet-5-5:
+    input_per_mtok: 2.00
+    output_per_mtok: 10.00

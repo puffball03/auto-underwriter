@@ -2,13 +2,16 @@
 
 langsmith does not export spans in end order, so the exporter only collects spans as they arrive
 and builds records on demand (after ``TracingHandle.flush()``). Each record keeps the course's
-seven fields first and unchanged, then adds the audit fields. Tokens and LiteLLM's cost sum every
-LLM call under the agent, failed attempts included, because failed attempts are billed.
+seven fields first and unchanged, then adds the audit fields. Tokens and cost sum every LLM call
+under the agent, failed attempts included, because failed attempts are billed. ``cost_usd`` is ours,
+priced call by call from ``config/pricing.yaml``; ``litellm_cost_usd`` is LiteLLM's figure, kept
+only to compare against.
 """
 
 import json
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,6 +19,8 @@ from typing import Any
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import StatusCode
+
+from underwriting.tracing.cost import PricingTable
 
 COURSE_FIELDS = (
     "step",
@@ -76,6 +81,19 @@ def _tokens(span: ReadableSpan) -> tuple[int, int]:
     return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
 
 
+def _total(values: Iterable[float | None]) -> float | None:
+    """Sum of the known values; None when there are none."""
+    known = [value for value in values if value is not None]
+    return sum(known) if known else None
+
+
+@dataclass(frozen=True)
+class CaseCost:
+    cost_usd: float | None  # ours, from config/pricing.yaml: the source of truth
+    litellm_cost_usd: float | None  # LiteLLM's reported figure, for comparison
+    difference_usd: float | None  # ours minus LiteLLM's
+
+
 def _timestamp(nanoseconds: int) -> str:
     return datetime.fromtimestamp(nanoseconds / 1e9, UTC).isoformat().replace("+00:00", "Z")
 
@@ -85,7 +103,8 @@ def _end(span: ReadableSpan) -> int:
 
 
 class CourseFormatSpanExporter(SpanExporter):
-    def __init__(self) -> None:
+    def __init__(self, pricing: PricingTable | None = None) -> None:
+        self._pricing = pricing
         self._spans: list[ReadableSpan] = []
         self._lock = threading.Lock()
 
@@ -135,6 +154,7 @@ class CourseFormatSpanExporter(SpanExporter):
             for span in llm_calls
             if (cost := _attributes(span).get(f"{_META}litellm_cost_usd")) is not None
         ]
+        cost = self._cost(llm_calls)
         last_llm = _attributes(llm_calls[-1]) if llm_calls else {}
         context = agent.get_span_context()
         start, end = agent.start_time or 0, agent.end_time or 0
@@ -167,10 +187,39 @@ class CourseFormatSpanExporter(SpanExporter):
             "model": last_llm.get("gen_ai.request.model"),
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
-            "cost_usd": None,  # from config/pricing.yaml once UW-23 lands
+            "cost_usd": cost,
             "litellm_cost_usd": sum(litellm_costs) if litellm_costs else None,
             "prompt_version": last_llm.get(f"{_META}prompt_version"),
         }
+
+    def _cost(self, llm_calls: list[ReadableSpan]) -> float | None:
+        """Our cost: each call priced on its own (long-context tiers are per request).
+
+        None when there was no LLM call, no pricing table, or any call's model is unpriced, so a
+        partial figure is never reported as the whole.
+        """
+        if self._pricing is None or not llm_calls:
+            return None
+        costs: list[float] = []
+        for span in llm_calls:
+            tokens_in, tokens_out = _tokens(span)
+            model = _attributes(span).get("gen_ai.request.model")
+            cost = self._pricing.cost(
+                str(model) if model is not None else None,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+            )
+            if cost is None:
+                return None
+            costs.append(cost)
+        return sum(costs)
+
+    def case_cost(self, case_id: str) -> CaseCost:
+        records = self.records(case_id)
+        ours = _total(record["cost_usd"] for record in records)
+        theirs = _total(record["litellm_cost_usd"] for record in records)
+        difference = ours - theirs if ours is not None and theirs is not None else None
+        return CaseCost(cost_usd=ours, litellm_cost_usd=theirs, difference_usd=difference)
 
     # ---------- output ----------
     def write(self, case_id: str, directory: Path) -> Path:
@@ -191,7 +240,18 @@ class CourseFormatSpanExporter(SpanExporter):
             f"{'step':<16} {'agent':<22} {'att':>3} {'status':<6} {'ms':>9} "
             f"{'tokens':>7} {'cost':>9} {'litellm':>9}"
         )
-        return "\n".join([f"Case {case_id}", header, "-" * len(header), *rows])
+        rule = "-" * len(header)
+        cost = self.case_cost(case_id)
+        tokens = sum(record["tokens_used"] for record in records)
+        total = (
+            f"{'total':<16} {'':<22} {'':>3} {'':<6} {'':>9} {tokens:>7} "
+            f"{_money(cost.cost_usd):>9} {_money(cost.litellm_cost_usd):>9}"
+        )
+        difference = "-" if cost.difference_usd is None else f"{cost.difference_usd:+.6f}"
+        footer = [total, f"difference (ours - litellm): {difference}"]
+        if (pricing := self._pricing) is not None:
+            footer.append(f"pricing as of {pricing.as_of.isoformat()} ({pricing.source})")
+        return "\n".join([f"Case {case_id}", header, rule, *rows, rule, *footer])
 
 
 def _descendants(span: ReadableSpan, children: dict[int, list[ReadableSpan]]) -> list[ReadableSpan]:
@@ -244,7 +304,8 @@ def _after_eligibility(records: list[dict[str, Any]]) -> int:
 
 
 def _money(value: float | None) -> str:
-    return "-" if value is None else f"{value:.4f}"
+    # Six decimals: a Haiku call costs about $0.0005, which four would round away.
+    return "-" if value is None else f"{value:.6f}"
 
 
 def _row(record: dict[str, Any]) -> str:

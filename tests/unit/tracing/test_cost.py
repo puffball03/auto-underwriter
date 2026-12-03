@@ -136,7 +136,8 @@ def test_pricing_file_prices_every_routed_model(model: str):
 @pytest.mark.parametrize(
     ("model", "tokens_in", "tokens_out", "expected"),
     [
-        ("claude-haiku-5-5", 1_000_000, 0, 0.10),
+        # 100,000 input tokens is the largest prompt still at Haiku's base rate.
+        ("claude-haiku-5-5", 100_000, 0, 100_000 * 0.10e-6),
         ("claude-haiku-5-5", 0, 1_000_000, 0.50),
         ("claude-haiku-5-5", 200_000, 0, 200_000 * 0.50e-6),
         ("claude-haiku-5-5", 200_000, 1_000_000, 200_000 * 0.50e-6 + 2.50),
