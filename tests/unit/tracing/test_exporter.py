@@ -26,13 +26,48 @@ from underwriting.domain.reason_codes import Agent
 from underwriting.ports.llm import Message
 from underwriting.reliability.errors import AgentFailed
 from underwriting.reliability.retry import CaseBudget, with_retry
-from underwriting.tracing.exporter import COURSE_FIELDS, CourseFormatSpanExporter
+from underwriting.tracing.cost import PricingTable
+from underwriting.tracing.exporter import COURSE_FIELDS, CaseCost, CourseFormatSpanExporter
 from underwriting.tracing.spans import agent_span
 
 Spans = Callable[[], list[ReadableSpan]]
 START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-SONNET = "azure_ai/claude-sonnet-4-5"
+SONNET = "claude-sonnet-5-5"  # the name Foundry reports back, recorded as gen_ai.request.model
 STATE_SLICE: dict[str, object] = {"case_id": "APP-0006", "eligibility_points": 4, "eligible": True}
+
+# Round test prices ($2 in / $10 out per million), so expected costs can be checked by hand.
+PRICES = PricingTable.model_validate(
+    {
+        "as_of": "2026-12-03",
+        "source": "https://example.test/pricing",
+        "models": {SONNET: {"input_per_mtok": 2.0, "output_per_mtok": 10.0}},
+    }
+)
+# The same model, but prompts over 300 input tokens pay double: GOOD (410 in) is over the
+# threshold and MALFORMED (100 in) is under it, so each call must be priced on its own.
+TIERED_PRICES = PricingTable.model_validate(
+    {
+        "as_of": "2026-12-03",
+        "source": "https://example.test/pricing",
+        "models": {
+            SONNET: {
+                "input_per_mtok": 2.0,
+                "output_per_mtok": 10.0,
+                "long_context": {
+                    "above_input_tokens": 300,
+                    "input_per_mtok": 4.0,
+                    "output_per_mtok": 20.0,
+                },
+            }
+        },
+    }
+)
+UNPRICED = PricingTable.model_validate(
+    {"as_of": "2026-12-03", "source": "https://example.test/pricing", "models": {}}
+)
+# Recovered case: GOOD (410 in / 202 out) plus the billed MALFORMED attempt (100 in / 20 out).
+RECOVERED_COST = (410 + 100) * 2e-6 + (202 + 20) * 10e-6
+RECOVERED_LITELLM_COST = 0.0042 + 0.0006
 
 
 class _Score(BaseModel):
@@ -105,6 +140,11 @@ def _risk_agent(case_id: str, *outcomes: ModelResponse | Exception) -> None:
     node(STATE_SLICE | {"case_id": case_id})
 
 
+def _line(table: str, prefix: str) -> str:
+    """The summary-table line that starts with ``prefix``."""
+    return next(line for line in table.splitlines() if line.startswith(prefix))
+
+
 def _code_step(name: str, case_id: str, output: dict[str, object]) -> None:
     @agent_span(name, case_id=case_id)
     def node(state_slice: dict[str, object]) -> dict[str, object]:
@@ -113,14 +153,16 @@ def _code_step(name: str, case_id: str, output: dict[str, object]) -> None:
     node({"case_id": case_id})
 
 
-def _exporter(spans: Spans) -> CourseFormatSpanExporter:
-    exporter = CourseFormatSpanExporter()
+def _exporter(spans: Spans, pricing: PricingTable | None = PRICES) -> CourseFormatSpanExporter:
+    exporter = CourseFormatSpanExporter(pricing=pricing)
     exporter.export(spans())
     return exporter
 
 
-def _record(spans: Spans, case_id: str = "APP-0006") -> dict[str, Any]:
-    records = _exporter(spans).records(case_id)
+def _record(
+    spans: Spans, case_id: str = "APP-0006", pricing: PricingTable | None = PRICES
+) -> dict[str, Any]:
+    records = _exporter(spans, pricing).records(case_id)
     assert len(records) == 1, f"expected one agent record, got {len(records)}"
     return records[0]
 
@@ -232,12 +274,70 @@ def test_exporter_tokens_used_is_in_plus_out(recovered: Spans):
 
 
 def test_exporter_litellm_cost_includes_the_failed_attempt(recovered: Spans):
-    assert _record(recovered)["litellm_cost_usd"] == pytest.approx(0.0042 + 0.0006)
+    assert _record(recovered)["litellm_cost_usd"] == pytest.approx(RECOVERED_LITELLM_COST)
 
 
-def test_exporter_cost_usd_waits_for_the_pricing_table(recovered: Spans):
-    # Our own cost from config/pricing.yaml arrives with UW-23.
-    assert _record(recovered)["cost_usd"] is None
+# ---------- our cost, from the pricing table ----------
+def test_exporter_cost_usd_prices_every_attempt_including_the_failed_one(recovered: Spans):
+    assert _record(recovered)["cost_usd"] == pytest.approx(RECOVERED_COST)
+
+
+def test_exporter_prices_each_call_against_the_long_context_threshold_on_its_own(
+    recovered: Spans,
+):
+    assert _record(recovered, pricing=TIERED_PRICES)["cost_usd"] == pytest.approx(
+        410 * 4e-6 + 202 * 20e-6 + 100 * 2e-6 + 20 * 10e-6
+    )
+
+
+def test_exporter_escalated_timeouts_cost_nothing(escalated: Spans):
+    # A timed-out call returns no usage, so it is not billed.
+    assert _record(escalated)["cost_usd"] == 0.0
+
+
+def test_exporter_cost_usd_of_an_unpriced_model_is_none(recovered: Spans):
+    assert _record(recovered, pricing=UNPRICED)["cost_usd"] is None
+
+
+def test_exporter_without_a_pricing_table_leaves_cost_usd_none(recovered: Spans):
+    assert _record(recovered, pricing=None)["cost_usd"] is None
+
+
+def test_exporter_code_step_has_no_cost(finished_spans: Spans):
+    _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
+
+    assert _record(finished_spans, "APP-0003")["cost_usd"] is None
+
+
+# ---------- case cost ----------
+def test_case_cost_sums_our_cost_over_every_step(recovered: Spans):
+    _code_step("eligibility", "APP-0006", {"guard_outcome": "eligible"})
+
+    assert _exporter(recovered).case_cost("APP-0006").cost_usd == pytest.approx(RECOVERED_COST)
+
+
+def test_case_cost_sums_litellm_cost_over_every_step(recovered: Spans):
+    _code_step("eligibility", "APP-0006", {"guard_outcome": "eligible"})
+
+    assert _exporter(recovered).case_cost("APP-0006").litellm_cost_usd == pytest.approx(
+        RECOVERED_LITELLM_COST
+    )
+
+
+def test_case_cost_difference_is_ours_minus_litellm(recovered: Spans):
+    assert _exporter(recovered).case_cost("APP-0006").difference_usd == pytest.approx(
+        RECOVERED_COST - RECOVERED_LITELLM_COST
+    )
+
+
+def test_case_cost_of_a_case_without_llm_calls_is_all_none(finished_spans: Spans):
+    _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
+
+    assert _exporter(finished_spans).case_cost("APP-0003") == CaseCost(None, None, None)
+
+
+def test_case_cost_difference_without_a_pricing_table_is_none(recovered: Spans):
+    assert _exporter(recovered, pricing=None).case_cost("APP-0006").difference_usd is None
 
 
 def test_exporter_records_the_model_that_answered(recovered: Spans):
@@ -385,6 +485,37 @@ def test_summary_table_marks_risk_scoring_not_run_on_a_deny(finished_spans: Span
 
 def test_summary_table_has_no_not_run_row_when_risk_scoring_ran(recovered: Spans):
     assert "not run" not in _exporter(recovered).summary_table("APP-0006")
+
+
+def test_summary_table_total_row_shows_our_case_cost(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _line(table, "total").split()[-2] == f"{RECOVERED_COST:.6f}"
+
+
+def test_summary_table_total_row_shows_litellms_case_cost(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _line(table, "total").split()[-1] == f"{RECOVERED_LITELLM_COST:.6f}"
+
+
+def test_summary_table_shows_the_cost_difference(recovered: Spans):
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _line(table, "difference") == (
+        f"difference (ours - litellm): {RECOVERED_COST - RECOVERED_LITELLM_COST:+.6f}"
+    )
+
+
+def test_summary_table_names_the_pricing_date(recovered: Spans):
+    assert "pricing as of 2026-12-03" in _exporter(recovered).summary_table("APP-0006")
+
+
+def test_summary_table_shows_step_costs_to_six_decimals(recovered: Spans):
+    # A Haiku call costs about $0.0005: four decimals would round the difference away.
+    table = _exporter(recovered).summary_table("APP-0006")
+
+    assert _line(table, "risk_assessment").split()[-2] == f"{RECOVERED_COST:.6f}"
 
 
 def test_summary_table_never_invents_a_risk_record_on_a_deny(finished_spans: Spans):

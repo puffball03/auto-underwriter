@@ -14,6 +14,9 @@ from underwriting.adapters.sqlite_repository import SqliteCaseRepository
 from underwriting.cli import main
 from underwriting.domain.models import Outcome
 from underwriting.domain.reason_codes import ReasonCode
+from underwriting.tracing.cost import load_pricing
+
+PRICING = load_pricing(Path(__file__).parents[2] / "config" / "pricing.yaml")
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +55,14 @@ def test_cli_run_prints_the_trace_summary_table(tmp_path: Path, capsys: pytest.C
     _run(tmp_path, "APP-0001")
 
     assert "risk_assessment" in capsys.readouterr().out
+
+
+def test_cli_run_prices_the_summary_from_the_pricing_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    _run(tmp_path, "APP-0001")
+
+    assert f"pricing as of {PRICING.as_of.isoformat()}" in capsys.readouterr().out
 
 
 def test_cli_run_prints_the_outcome(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
