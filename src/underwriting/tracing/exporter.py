@@ -81,6 +81,18 @@ def _tokens(span: ReadableSpan) -> tuple[int, int]:
     return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
 
 
+def _rounded(value: float | None) -> float | None:
+    """Ten decimals: removes float noise such as 0.00021099999999999998 from the JSONL."""
+    return None if value is None else round(value, 10)
+
+
+def format_usd_difference(value: float | None) -> str:
+    """A signed six-decimal difference; float noise around zero prints as +0.000000."""
+    if value is None:
+        return "-"
+    return f"{round(value, 6) + 0.0:+.6f}"  # + 0.0 turns -0.0 into 0.0
+
+
 def _total(values: Iterable[float | None]) -> float | None:
     """Sum of the known values; None when there are none."""
     known = [value for value in values if value is not None]
@@ -145,6 +157,13 @@ class CourseFormatSpanExporter(SpanExporter):
         llm_calls = sorted((span for span in descendants if _is_llm(span)), key=_end)
         attempts = _counted_attempts(agent, descendants, children)
         last_attempt = attempts[-1] if attempts else None
+        # The highest attempt reached, not the number of attempt spans: an agent with no LLM
+        # call runs its lookups in parallel, each its own with_retry, so three first-try
+        # lookups are attempt 1 three times (seen live on APP-0001 enrichment).
+        highest_attempt = max(
+            (int(_attributes(attempt).get(f"{_META}retry.attempt", 1)) for attempt in attempts),
+            default=1,
+        )
         error_type = _attributes(last_attempt).get(f"{_META}error_type") if last_attempt else None
         tokens = [_tokens(span) for span in llm_calls]
         tokens_in = sum(count for count, _ in tokens)
@@ -172,12 +191,8 @@ class CourseFormatSpanExporter(SpanExporter):
             "span_id": format(context.span_id, "016x") if context else None,
             "parent_span_id": format(agent.parent.span_id, "016x") if agent.parent else None,
             "case_id": _attributes(agent).get(f"{_META}case_id"),
-            "attempt": (
-                int(_attributes(last_attempt).get(f"{_META}retry.attempt", 1))
-                if last_attempt
-                else 1
-            ),
-            "attempts_total": len(attempts) or 1,
+            "attempt": highest_attempt,
+            "attempts_total": highest_attempt,
             # A failed final attempt means the step failed, even if the agent span ended OK
             # because the node caught the failure (seen on live LiteLLM rejections).
             "status": "error"
@@ -187,8 +202,8 @@ class CourseFormatSpanExporter(SpanExporter):
             "model": last_llm.get("gen_ai.request.model"),
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
-            "cost_usd": cost,
-            "litellm_cost_usd": sum(litellm_costs) if litellm_costs else None,
+            "cost_usd": _rounded(cost),
+            "litellm_cost_usd": _rounded(sum(litellm_costs) if litellm_costs else None),
             "prompt_version": last_llm.get(f"{_META}prompt_version"),
         }
 
@@ -247,7 +262,7 @@ class CourseFormatSpanExporter(SpanExporter):
             f"{'total':<16} {'':<22} {'':>3} {'':<6} {'':>9} {tokens:>7} "
             f"{_money(cost.cost_usd):>9} {_money(cost.litellm_cost_usd):>9}"
         )
-        difference = "-" if cost.difference_usd is None else f"{cost.difference_usd:+.6f}"
+        difference = format_usd_difference(cost.difference_usd)
         footer = [total, f"difference (ours - litellm): {difference}"]
         if (pricing := self._pricing) is not None:
             footer.append(f"pricing as of {pricing.as_of.isoformat()} ({pricing.source})")
