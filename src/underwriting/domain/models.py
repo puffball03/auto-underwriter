@@ -9,7 +9,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from underwriting.domain.reason_codes import ReasonCode
+from underwriting.domain.reason_codes import Agent, FailureKind, ReasonCode
 
 ADJUSTMENT_BOUND = 0.05
 
@@ -264,13 +264,28 @@ class Decision(DomainModel):
         return self
 
 
+# ---------- agent failures ----------
+class AgentError(DomainModel):
+    """An agent that failed after its retries; the escalation route reads these."""
+
+    agent: Agent
+    error_type: FailureKind | None  # None: the case budget ran out before any attempt
+    attempts: int = Field(ge=0)
+    budget_exceeded: bool
+    reason_codes: list[ReasonCode] = Field(min_length=1)  # ESCALATED_*, then BUDGET_EXCEEDED
+    message: str
+
+
 # ---------- case record ----------
 class CaseRecord(DomainModel):
     case_id: NonBlank
     status: Status = Status.IN_PROGRESS
     applicant: Applicant | None = None
     missing_fields: list[str] = Field(default_factory=list)
+    missing_optional_fields: list[str] = Field(default_factory=list)
     enrichment: EnrichmentResult | None = None
+    discrepancies: list[DrivingEvent] = Field(default_factory=list)  # unmatched record events
     eligibility: EligibilityResult | None = None
     risk: Risk | None = None
     decision: Decision | None = None
+    errors: list[AgentError] = Field(default_factory=list)

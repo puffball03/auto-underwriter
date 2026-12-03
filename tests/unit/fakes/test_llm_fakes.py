@@ -1,7 +1,7 @@
 import pytest
 from pydantic import BaseModel
 
-from tests.fakes.llm import ExplodingLLMClient, SpyLLMClient, StubLLMClient
+from tests.fakes.llm import ExplodingLLMClient, SchemaStubLLMClient, SpyLLMClient, StubLLMClient
 from underwriting.ports.llm import LLMClient, Message
 
 
@@ -172,3 +172,34 @@ def test_exploding_llm_fails_the_test_with_its_reason():
 
     with pytest.raises(AssertionError, match="risk scoring must not run on a deny"):
         client.complete(role="reasoning", messages=MESSAGES, schema=_Reasoning, timeout_s=8.0)
+
+
+# ---------- SchemaStubLLMClient ----------
+def test_schema_stub_llm_satisfies_protocol():
+    client: LLMClient = SchemaStubLLMClient([EXTRACTION])
+
+    assert isinstance(client, LLMClient)
+
+
+def test_schema_stub_llm_answers_by_schema_not_role():
+    client = SchemaStubLLMClient([EXTRACTION, REASONING])
+
+    result = client.complete(role="extraction", messages=MESSAGES, schema=_Reasoning, timeout_s=5.0)
+
+    assert result.parsed == REASONING
+
+
+def test_schema_stub_llm_missing_schema_fails_the_test():
+    client = SchemaStubLLMClient([EXTRACTION])
+
+    with pytest.raises(AssertionError, match="_Reasoning"):
+        client.complete(role="reasoning", messages=MESSAGES, schema=_Reasoning, timeout_s=8.0)
+
+
+def test_schema_stub_llm_records_each_requested_schema():
+    client = SchemaStubLLMClient([EXTRACTION, REASONING])
+    client.complete(role="extraction", messages=MESSAGES, schema=_Extraction, timeout_s=5.0)
+
+    client.complete(role="reasoning", messages=MESSAGES, schema=_Reasoning, timeout_s=8.0)
+
+    assert client.schemas == [_Extraction, _Reasoning]
