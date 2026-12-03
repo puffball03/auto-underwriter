@@ -30,6 +30,7 @@ from underwriting.domain.models import (
 from underwriting.domain.points import load_points_schedule
 from underwriting.domain.scoring import load_tier_config
 from underwriting.graph.nodes import PipelineDeps
+from underwriting.ports.enrichment import MVRService
 from underwriting.ports.llm import LLMClient
 from underwriting.ports.repository import CaseRepository
 from underwriting.reliability.retry import RetryPolicy, full_jitter
@@ -144,12 +145,15 @@ def deps(
     faults: str = "",
     retry_policy: RetryPolicy | None = None,
     jitter: Callable[[float], float] | None = None,
+    mvr: MVRService | None = None,
 ) -> PipelineDeps:
     clock = FakeClock(START)
     fixtures = FixtureEnrichmentService.from_directory(FIXTURES, sleeper=lambda _s: None)
     return PipelineDeps(
         llm=llm,
-        enrichment=EnrichmentPorts(mvr=fixtures.mvr, claims=fixtures.claims, vin=fixtures.vin),
+        enrichment=EnrichmentPorts(
+            mvr=mvr or fixtures.mvr, claims=fixtures.claims, vin=fixtures.vin
+        ),
         repository=repository,
         clock=clock,
         schedule=load_points_schedule(CONFIG / "nj_points.yaml"),
