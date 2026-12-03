@@ -22,10 +22,11 @@ from underwriting.domain.models import Source
 from underwriting.domain.reason_codes import Agent, FailureKind
 from underwriting.ports.enrichment import NotFound, ServiceError
 from underwriting.ports.llm import LLMClient, LLMResult, LLMRole, Message
-from underwriting.reliability.errors import RateLimitError, ServerError
+from underwriting.reliability.errors import LLMRequestError, RateLimitError, ServerError
 
 ENV_VAR = "FAULT_INJECTION"
 INJECTED_STATUS_CODE = 503
+INJECTED_REJECTION_CODE = 404  # like Foundry's "deployment not found"
 
 type FaultTarget = Agent | Source
 
@@ -34,6 +35,7 @@ _INJECTABLE = {
     FailureKind.RATE_LIMIT,
     FailureKind.SERVER_ERROR,
     FailureKind.SERVICE_ERROR,
+    FailureKind.REQUEST_REJECTED,
 }
 
 
@@ -69,6 +71,8 @@ def _parse_entry(entry: str) -> Fault:
     error = FailureKind(error_value)
     if error is FailureKind.SERVICE_ERROR and not isinstance(target, Source):
         raise ValueError("service_error applies only to mvr, claims or vin")
+    if error is FailureKind.REQUEST_REJECTED and isinstance(target, Source):
+        raise ValueError("request_rejected applies only to LLM agents")
     if not case_id:
         raise ValueError("case id is blank")
     if mode_value not in FaultMode:
@@ -98,6 +102,8 @@ def _injected_error(fault: Fault) -> Exception:
             return RateLimitError(message)
         case FailureKind.SERVER_ERROR:
             return ServerError(INJECTED_STATUS_CODE, message)
+        case FailureKind.REQUEST_REJECTED:
+            return LLMRequestError(INJECTED_REJECTION_CODE, message)
         case _:  # SERVICE_ERROR; parsing guarantees the target is a Source
             assert isinstance(fault.target, Source)
             return ServiceError(fault.target, message)

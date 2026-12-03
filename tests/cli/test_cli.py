@@ -88,6 +88,27 @@ def test_cli_run_honours_fault_injection(tmp_path: Path, monkeypatch: pytest.Mon
     assert _codes(tmp_path, "APP-0001")[:1] == [ReasonCode.ESCALATED_RISK_SCORING_TIMEOUT]
 
 
+def test_cli_run_rejected_request_escalates_instead_of_crashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # A deployment name Foundry does not know (a 404) once escaped the graph as a traceback.
+    monkeypatch.setenv("FAULT_INJECTION", "intake:request_rejected:APP-0001:always")
+
+    assert _run(tmp_path, "APP-0001") == 0
+
+
+def test_cli_run_rejected_request_is_recorded_as_an_escalation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("FAULT_INJECTION", "intake:request_rejected:APP-0001:always")
+
+    _run(tmp_path, "APP-0001")
+
+    assert [code.value for code in _codes(tmp_path, "APP-0001")[:1]] == [
+        "ESCALATED_INTAKE_REQUEST_REJECTED"
+    ]
+
+
 def test_cli_run_missing_file_is_a_usage_error(tmp_path: Path):
     assert main(_args(tmp_path, "run", str(tmp_path / "nope.json"))) == 2
 

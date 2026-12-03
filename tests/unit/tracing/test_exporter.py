@@ -277,6 +277,35 @@ def test_exporter_escalated_agent_counts_three_attempts(escalated: Spans):
     assert _record(escalated)["attempts_total"] == 3
 
 
+def test_exporter_step_whose_last_attempt_failed_is_an_error(finished_spans: Spans):
+    # Seen live: the agent span can end OK while its final attempt failed (the node caught the
+    # AgentFailed). The record must still say the step failed.
+    client = LiteLLMClient(_ScriptedRouter(TIMEOUT, TIMEOUT, TIMEOUT))
+    clock = FakeClock(START)
+
+    @agent_span("risk_scoring_agent", case_id="APP-0006")
+    def node(state_slice: dict[str, object]) -> dict[str, object]:
+        try:
+            with_retry(
+                lambda _attempt: client.complete(
+                    role="reasoning",
+                    messages=[Message(role="user", content="score")],
+                    schema=_Score,
+                    timeout_s=8.0,
+                ),
+                agent=Agent.RISK_SCORING,
+                budget=CaseBudget(clock, started_at=clock.monotonic()),
+                sleeper=FakeSleeper(clock),
+            )
+        except AgentFailed:
+            return {"escalated": True}
+        return {"escalated": False}
+
+    node(STATE_SLICE)
+
+    assert _record(finished_spans)["status"] == "error"
+
+
 # ---------- non-LLM steps ----------
 def test_exporter_code_step_uses_no_tokens(finished_spans: Spans):
     _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})

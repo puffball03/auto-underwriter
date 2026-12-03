@@ -18,7 +18,12 @@ from underwriting.domain.models import LicenseStatus, MVRRecord, Source
 from underwriting.domain.reason_codes import Agent, FailureKind
 from underwriting.ports.enrichment import ClaimsService, MVRService, ServiceError
 from underwriting.ports.llm import LLMClient, LLMResult, Message
-from underwriting.reliability.errors import AgentFailed, RateLimitError, ServerError
+from underwriting.reliability.errors import (
+    AgentFailed,
+    LLMRequestError,
+    RateLimitError,
+    ServerError,
+)
 from underwriting.reliability.retry import CaseBudget, with_retry
 
 START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -119,6 +124,7 @@ def test_parse_faults_ignores_whitespace_and_trailing_commas():
         pytest.param("risk_scoring:timeout::always", id="blank-case-id"),
         pytest.param("risk_scoring:schema_invalid:APP-0007:always", id="schema-invalid"),
         pytest.param("risk_scoring:service_error:APP-0007:always", id="service-error-on-llm"),
+        pytest.param("mvr:request_rejected:APP-0007:always", id="request-rejected-on-lookup"),
     ],
 )
 def test_parse_faults_rejects_malformed_entry(spec: str):
@@ -166,6 +172,7 @@ def test_fault_injecting_llm_without_faults_passes_through():
         pytest.param("timeout", TimeoutError, id="timeout"),
         pytest.param("rate_limit", RateLimitError, id="429"),
         pytest.param("server_error", ServerError, id="5xx"),
+        pytest.param("request_rejected", LLMRequestError, id="4xx-rejected"),
     ],
 )
 def test_fault_injecting_llm_raises_configured_error(error: str, raised: type[Exception]):

@@ -177,6 +177,45 @@ def test_escalation_keeps_the_agent_error_on_the_record(case_id: str, fault: str
     assert [error.reason_codes[0] for error in case.errors] == [code]
 
 
+# ---------- non-retryable rejections escalate too ----------
+# The provider refusing the request itself (e.g. a deployment that does not exist) is never
+# retried, but it must still end as a flagged refer rather than an exception.
+REJECTIONS = [
+    pytest.param("APP-0001", "intake", id="intake"),
+    pytest.param("APP-0004", "enrichment", id="enrichment-llm"),
+    pytest.param("APP-0001", "risk_scoring", id="risk-scoring"),
+    pytest.param("APP-0001", "recommendation", id="recommendation"),
+]
+
+
+def _rejected(case_id: str, agent: str) -> CaseRecord:
+    case, _, _ = _run(case_id, f"{agent}:request_rejected:{case_id}:always")
+    return case
+
+
+@pytest.mark.parametrize(("case_id", "agent"), REJECTIONS)
+def test_escalation_rejected_request_refers(case_id: str, agent: str):
+    case = _rejected(case_id, agent)
+
+    assert (case.decision.outcome if case.decision else None) is Outcome.REFER
+
+
+@pytest.mark.parametrize(("case_id", "agent"), REJECTIONS)
+def test_escalation_rejected_request_leads_with_its_code(case_id: str, agent: str):
+    case = _rejected(case_id, agent)
+
+    assert [code.value for code in _codes(case)[:1]] == [
+        f"ESCALATED_{agent.upper()}_REQUEST_REJECTED"
+    ]
+
+
+@pytest.mark.parametrize(("case_id", "agent"), REJECTIONS)
+def test_escalation_rejected_request_is_tried_once(case_id: str, agent: str):
+    case = _rejected(case_id, agent)
+
+    assert [error.attempts for error in case.errors] == [1]
+
+
 # ---------- APP-0007: risk scoring times out on every attempt ----------
 def test_app_0007_refers_with_the_risk_scoring_timeout():
     case, _, _ = _run("APP-0007", APP_0007_FAULT)
