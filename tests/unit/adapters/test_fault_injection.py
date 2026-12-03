@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from tests.fakes.clock import FakeClock, FakeSleeper
 from tests.fakes.enrichment import FakeClaims, FakeMVR
-from tests.fakes.llm import ExplodingLLMClient, StubLLMClient
+from tests.fakes.llm import ExplodingLLMClient, SpyLLMClient, StubLLMClient
 from underwriting.adapters.fault_injection import (
     Fault,
     FaultInjectingLLMClient,
@@ -213,6 +213,21 @@ def test_fault_injecting_llm_other_agent_is_untouched():
     client = _llm(f"risk_scoring:timeout:{FAULTED_CASE}:always", agent=Agent.RECOMMENDATION)
 
     assert _complete(client).parsed == SCORE
+
+
+def test_fault_injecting_llm_forwards_prompt_version():
+    spy = SpyLLMClient({"reasoning": SCORE})
+    client = _llm("", inner=spy)
+
+    client.complete(
+        role="reasoning",
+        messages=MESSAGES,
+        schema=_Score,
+        timeout_s=8.0,
+        prompt_version="risk_v1",
+    )
+
+    assert spy.calls[0].prompt_version == "risk_v1"
 
 
 def test_fault_injecting_llm_injected_timeout_names_case_and_agent():
