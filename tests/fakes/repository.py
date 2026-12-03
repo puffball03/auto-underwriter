@@ -20,3 +20,15 @@ class InMemoryCaseRepository:
 
     def record_decision(self, audit: DecisionAudit) -> None:
         self.decisions.append(audit)
+
+    def get_case(self, case_id: str) -> CaseRecord | None:
+        return self.cases.get(case_id)
+
+    def list_cases(self) -> list[CaseRecord]:
+        return list(self.cases.values())  # dicts keep first-insertion order, like rowid
+
+    def list_referrals(self) -> list[Referral]:
+        return list(self.referrals)
+
+    def list_decisions(self) -> list[DecisionAudit]:
+        return list(self.decisions)
