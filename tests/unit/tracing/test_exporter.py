@@ -25,9 +25,14 @@ from underwriting.adapters.litellm_client import LiteLLMClient
 from underwriting.domain.reason_codes import Agent
 from underwriting.ports.llm import Message
 from underwriting.reliability.errors import AgentFailed
-from underwriting.reliability.retry import CaseBudget, with_retry
+from underwriting.reliability.retry import Attempt, CaseBudget, with_retry
 from underwriting.tracing.cost import PricingTable
-from underwriting.tracing.exporter import COURSE_FIELDS, CaseCost, CourseFormatSpanExporter
+from underwriting.tracing.exporter import (
+    COURSE_FIELDS,
+    CaseCost,
+    CourseFormatSpanExporter,
+    format_usd_difference,
+)
 from underwriting.tracing.spans import agent_span
 
 Spans = Callable[[], list[ReadableSpan]]
@@ -60,6 +65,13 @@ TIERED_PRICES = PricingTable.model_validate(
                 },
             }
         },
+    }
+)
+NOISY_PRICES = PricingTable.model_validate(
+    {
+        "as_of": "2026-12-03",
+        "source": "https://example.test/pricing",
+        "models": {SONNET: {"input_per_mtok": 1.1, "output_per_mtok": 3.3}},
     }
 )
 UNPRICED = PricingTable.model_validate(
@@ -138,6 +150,36 @@ def _risk_agent(case_id: str, *outcomes: ModelResponse | Exception) -> None:
         return _RiskOut(tier="nonstandard", final_score=0.68)
 
     node(STATE_SLICE | {"case_id": case_id})
+
+
+def _lookup(failures: int) -> Callable[[Attempt], str]:
+    """A lookup that times out on its first ``failures`` attempts, then succeeds."""
+
+    def run(attempt: Attempt) -> str:
+        if attempt.number <= failures:
+            raise TimeoutError("lookup timed out")
+        return "found"
+
+    return run
+
+
+def _enrichment_without_llm(case_id: str, *failures: int) -> None:
+    """Enrichment with nothing to map, as on APP-0001: one with_retry per lookup, no LLM call.
+
+    ``failures`` gives, per lookup, how many timeouts it hits before succeeding.
+    """
+    clock = FakeClock(START)
+    budget = CaseBudget(clock, started_at=clock.monotonic())
+
+    @agent_span("enrichment_agent", case_id=case_id)
+    def node(state_slice: dict[str, object]) -> dict[str, object]:
+        for count in failures:
+            with_retry(
+                _lookup(count), agent=Agent.ENRICHMENT, budget=budget, sleeper=FakeSleeper(clock)
+            )
+        return {"lookups": len(failures)}
+
+    node({"case_id": case_id})
 
 
 def _line(table: str, prefix: str) -> str:
@@ -290,6 +332,13 @@ def test_exporter_prices_each_call_against_the_long_context_threshold_on_its_own
     )
 
 
+def test_exporter_rounds_cost_usd_to_ten_decimals(recovered: Spans):
+    # At $1.10 / $3.30 the two calls' costs sum to 0.0012935999999999998 unrounded.
+    cost = _record(recovered, pricing=NOISY_PRICES)["cost_usd"]
+
+    assert cost == round(cost, 10)
+
+
 def test_exporter_escalated_timeouts_cost_nothing(escalated: Spans):
     # A timed-out call returns no usage, so it is not billed.
     assert _record(escalated)["cost_usd"] == 0.0
@@ -406,6 +455,26 @@ def test_exporter_step_whose_last_attempt_failed_is_an_error(finished_spans: Spa
     assert _record(finished_spans)["status"] == "error"
 
 
+def test_exporter_three_lookups_without_an_llm_call_count_one_attempt(finished_spans: Spans):
+    # Seen live on APP-0001: three parallel lookups, each on its first try, showed "3".
+    _enrichment_without_llm("APP-0001", 0, 0, 0)
+
+    assert _record(finished_spans, "APP-0001")["attempts_total"] == 1
+
+
+def test_exporter_lookup_retried_once_counts_two_attempts(finished_spans: Spans):
+    _enrichment_without_llm("APP-0001", 0, 1, 0)
+
+    assert _record(finished_spans, "APP-0001")["attempts_total"] == 2
+
+
+def test_exporter_lookup_retried_once_reports_attempt_two(finished_spans: Spans):
+    # The highest attempt reached, even though a later lookup ended on its first try.
+    _enrichment_without_llm("APP-0001", 0, 1, 0)
+
+    assert _record(finished_spans, "APP-0001")["attempt"] == 2
+
+
 # ---------- non-LLM steps ----------
 def test_exporter_code_step_uses_no_tokens(finished_spans: Spans):
     _code_step("eligibility", "APP-0003", {"guard_outcome": "deny"})
@@ -505,6 +574,16 @@ def test_summary_table_shows_the_cost_difference(recovered: Spans):
     assert _line(table, "difference") == (
         f"difference (ours - litellm): {RECOVERED_COST - RECOVERED_LITELLM_COST:+.6f}"
     )
+
+
+@pytest.mark.parametrize(
+    ("difference", "expected"),
+    [(-1e-19, "+0.000000"), (1e-19, "+0.000000"), (-0.00156, "-0.001560"), (None, "-")],
+    ids=["noise-below-zero", "noise-above-zero", "real-negative", "unknown"],
+)
+def test_format_usd_difference(difference: float | None, expected: str):
+    # Seen live on APP-0005: float noise in equal totals printed as "-0.000000".
+    assert format_usd_difference(difference) == expected
 
 
 def test_summary_table_names_the_pricing_date(recovered: Spans):
