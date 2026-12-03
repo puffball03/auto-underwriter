@@ -13,6 +13,7 @@ import pytest
 import yaml
 from pydantic import BaseModel, ConfigDict
 
+from tests.support.fixture_world import CANONICAL_EVENTS
 from underwriting.adapters.fault_injection import parse_faults
 from underwriting.adapters.fixture_enrichment import FixtureEnrichmentService
 from underwriting.domain.decision_policy import HIGH_VEHICLE_VALUE_OVER, NEAR_CUTOFF_MARGIN
@@ -53,23 +54,7 @@ SCHEDULE = load_points_schedule(ROOT / "config" / "nj_points.yaml")
 TIER_CONFIG = load_tier_config(ROOT / "config" / "tier_weights.yaml")
 CASE_IDS = [f"APP-{number:04d}" for number in range(1, 10)]
 
-# Stand-in for the enrichment LLM: every description used anywhere in the fixtures.
-_CANONICAL: dict[str, EventType] = {
-    # MVR entries (statute style)
-    "39:4-98 SPEEDING 1-14 MPH OVER LIMIT": EventType.SPEEDING_1_TO_14,
-    "39:4-98 SPEEDING 15-29 MPH OVER LIMIT": EventType.SPEEDING_15_PLUS,
-    "39:4-50 DRIVING WHILE INTOXICATED": EventType.DUI,
-    "39:4-97 CARELESS DRIVING": EventType.CARELESS_DRIVING,
-    "ACCIDENT - DRIVER AT FAULT": EventType.AT_FAULT_ACCIDENT,
-    # claims entries
-    "Rear-ended another vehicle at a light": EventType.AT_FAULT_ACCIDENT,
-    # applicant disclosures (their own words)
-    "Speeding ticket, about 10 over": EventType.SPEEDING_1_TO_14,
-    "Speeding ticket on the Parkway, 20 over": EventType.SPEEDING_15_PLUS,
-    "DUI arrest": EventType.DUI,
-    "Rear-ended someone at a red light, my fault": EventType.AT_FAULT_ACCIDENT,
-    "Careless driving ticket": EventType.CARELESS_DRIVING,
-}
+_CANONICAL = CANONICAL_EVENTS  # shared with the graph tests' stub LLM
 
 SERVICE = FixtureEnrichmentService.from_directory(FIXTURES, sleeper=lambda _seconds: None)
 

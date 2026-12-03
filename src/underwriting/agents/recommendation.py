@@ -37,6 +37,7 @@ class RecommendationResult(DomainModel):
     checklist: ReviewerChecklist | None = None  # refer only
     reviewer_summary: str | None = None  # refer only; shown above the checklist items
     confidence: Score = Field(description="from the decision policy")
+    model: NonBlank  # the deployment that wrote the rationale, for the decision audit
 
 
 def _messages(
@@ -95,13 +96,14 @@ def recommendation_agent(
         else None
     )
 
-    draft = llm.complete(
+    answer = llm.complete(
         role="reasoning",
         messages=_messages(inputs, policy, checklist, attempt),
         schema=RationaleDraft,
         timeout_s=RECOMMENDATION_TIMEOUT_S,
         prompt_version=PROMPT_VERSION,
-    ).parsed
+    )
+    draft = answer.parsed
 
     rationale = draft.rationale
     note = inputs.eligibility.note if inputs.eligibility is not None else None
@@ -120,4 +122,5 @@ def recommendation_agent(
         checklist=checklist,
         reviewer_summary=draft.reviewer_summary if is_refer else None,
         confidence=policy.confidence,
+        model=answer.model,
     )
