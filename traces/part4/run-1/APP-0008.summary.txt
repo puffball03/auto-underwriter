@@ -1,0 +1,18 @@
+Mode: live (Foundry via LiteLLM)
+FAULT_INJECTION=risk_scoring:timeout:APP-0008:once
+
+Case APP-0008
+step             agent                  att status        ms  tokens      cost   litellm
+----------------------------------------------------------------------------------------
+intake           intake_agent             1 ok        2591.4    3027  0.000519  0.000519
+enrichment       enrichment_agent         1 ok         303.5       0         -         -
+eligibility      eligibility              1 ok           0.3       0         -         -
+risk_assessment  risk_scoring_agent       2 ok        1681.2    1190  0.003684  0.003684
+  risk_scoring.attempt 1 ✗ timeout  1.9 ms
+  risk_scoring.attempt 2 ✓ ok  1640.3 ms  after 35 ms backoff
+recommendation   recommendation_agent     1 ok        1625.7     937  0.002810  0.002810
+----------------------------------------------------------------------------------------
+total                                                           5154  0.007013  0.007013
+difference (ours - litellm): +0.000000
+pricing as of 2026-12-03 (https://platform.claude.com/docs/en/about-claude/pricing)
+APP-0008: approve (preferred)

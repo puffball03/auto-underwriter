@@ -1,0 +1,15 @@
+Mode: live (Foundry via LiteLLM)
+
+Case APP-0006
+step             agent                  att status        ms  tokens      cost   litellm
+----------------------------------------------------------------------------------------
+intake           intake_agent             1 ok        1313.9    2752  0.000366  0.000366
+enrichment       enrichment_agent         1 ok        1108.8    1136  0.000152  0.000152
+eligibility      eligibility              1 ok           0.2       0         -         -
+risk_assessment  risk_scoring_agent       1 ok        1595.8    1182  0.003580  0.003580
+recommendation   recommendation_agent     1 ok        2035.7     980  0.003184  0.003184
+----------------------------------------------------------------------------------------
+total                                                           6050  0.007282  0.007282
+difference (ours - litellm): +0.000000
+pricing as of 2026-12-03 (https://platform.claude.com/docs/en/about-claude/pricing)
+APP-0006: approve (nonstandard)
