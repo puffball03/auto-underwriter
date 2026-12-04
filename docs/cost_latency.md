@@ -8,6 +8,13 @@ pipeline. The case for real time holds for the healthy path only: a case whose m
 really time out takes longer than 15 s, and it ends as a refer to a human anyway (see
 "What the numbers do not cover").
 
+**Budgets, set in the design plan before anything was measured.**
+
+| Use case | Latency target | Cost target | Why |
+| --- | --- | --- | --- |
+| Real-time quote flow | p95 under 15 s end to end | aim under $0.05 a case | the applicant is waiting on a quote page |
+| Overnight batch | no latency limit | same per-case cost | throughput is bound by Foundry rate limits |
+
 ## Method
 
 - **Runs.** 24 live runs against Claude on Microsoft Foundry through LiteLLM:
