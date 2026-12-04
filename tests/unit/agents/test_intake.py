@@ -32,6 +32,7 @@ from underwriting.domain.models import (
     RawApplication,
 )
 from underwriting.domain.reason_codes import Agent, ReasonCode
+from underwriting.ports.llm import LLMClient
 from underwriting.reliability.retry import Attempt
 
 ROOT = Path(__file__).parents[3]
@@ -346,3 +347,13 @@ def test_agents_never_import_langgraph_or_langsmith(path: Path):
     imports = re.findall(r"^\s*(?:from|import)\s+(\w+)", path.read_text(), flags=re.MULTILINE)
 
     assert {"langgraph", "langsmith"}.isdisjoint(imports)
+
+
+# ---------- real model (slow, paid) ----------
+@pytest.mark.slow
+@pytest.mark.eval
+def test_real_intake_extracts_the_vin(real_llm: LLMClient):
+    # APP-0001 with its VIN typed in lower case and padded, as an applicant might.
+    result = intake_agent(_raw("APP-0001", vin="  1hgcv1f34ma012345 "), real_llm)
+
+    assert _applicant(result).vehicle.vin == "1HGCV1F34MA012345"

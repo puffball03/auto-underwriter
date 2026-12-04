@@ -347,3 +347,11 @@ def test_risk_scoring_refuses_a_denied_applicant():
 def test_risk_scoring_needs_the_vehicle_record():
     with pytest.raises(ValueError, match="vehicle"):
         _run(enrichment=EnrichmentResult())
+
+
+# ---------- real model (slow, paid) ----------
+@pytest.mark.slow
+@pytest.mark.eval
+def test_real_risk_scoring_keeps_its_adjustment_within_the_bound(real_llm: LLMClient):
+    # Not clamped means Sonnet itself stayed within +/-0.05 for APP-0001.
+    assert _run(llm=real_llm).risk.adjustment_clamped is False
