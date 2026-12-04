@@ -76,3 +76,33 @@ jobs:
           name: demo-traces
           path: traces/
           if-no-files-found: error
+
+  # Live real-model tests (test_real_*) against Claude on Foundry: extra evidence that never
+  # turns main red over a flaky LLM response. Runs only on pushes to main and manual runs, so
+  # the secrets are never offered to pull requests from forks. Without the secrets every test
+  # skips cleanly (the real_llm fixture names the missing keys; see the -rs summary).
+  slow-tests:
+    name: slow-tests (live, non-blocking)
+    needs: quality
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AZURE_AI_API_KEY: ${{ secrets.AZURE_AI_API_KEY }}
+      AZURE_AI_API_BASE: ${{ secrets.AZURE_AI_API_BASE }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: pytest (real models)
+        run: uv run --frozen pytest -m slow -rs --reruns 1
