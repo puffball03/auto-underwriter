@@ -177,7 +177,7 @@ def test_graph_intake_record_input_is_the_raw_form(finished_spans: Spans):
     exporter = CourseFormatSpanExporter()
     exporter.export(finished_spans())
 
-    assert exporter.records("APP-0001")[0]["input"]["vin"] == "1HGCV1F34MA012345"
+    assert exporter.records("APP-0001")[0]["input"]["annual_mileage"] == "9,000 miles"
 
 
 def test_graph_enrichment_record_input_is_the_applicant(finished_spans: Spans):
@@ -187,4 +187,4 @@ def test_graph_enrichment_record_input_is_the_applicant(finished_spans: Spans):
 
     enrichment_input = exporter.records("APP-0001")[1]["input"]
 
-    assert enrichment_input["vehicle"]["vin"] == "1HGCV1F34MA012345"
+    assert enrichment_input["vehicle"]["annual_mileage"] == 9000
