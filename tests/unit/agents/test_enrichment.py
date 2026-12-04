@@ -516,3 +516,15 @@ def test_enrichment_same_records_give_the_same_discrepancy_every_time():
     ports = _ports(mvr=FakeMVR({LICENSE: SPEEDING_MVR}))
 
     assert _run(ports=ports).discrepancies == _run(ports=ports).discrepancies
+
+
+# ---------- real model (slow, paid) ----------
+@pytest.mark.slow
+@pytest.mark.eval
+def test_real_enrichment_maps_an_undisclosed_mvr_speeding_ticket_to_a_discrepancy(
+    real_llm: LLMClient,
+):
+    # Haiku must read "39:4-98 SPEEDING 1-14 MPH OVER LIMIT" as speeding_1_to_14.
+    output = _run(ports=_ports(mvr=FakeMVR({LICENSE: SPEEDING_MVR})), llm=real_llm)
+
+    assert output.discrepancies == [SPEEDING_EVENT]

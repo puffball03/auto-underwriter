@@ -275,3 +275,30 @@ def test_recommendation_approval_drops_the_models_summary():
 
 def test_recommendation_deny_has_no_checklist():
     assert _run(DENY_INPUTS).checklist is None
+
+
+# ---------- real model (slow, paid) ----------
+# The prompt asks Sonnet to name the facts behind each reason code, not to quote the code, so
+# each code is checked against words that name its facts.
+FACT_WORDS = {
+    ReasonCode.MATERIAL_DISCREPANCY: ("discrepanc", "disclos", "speeding"),
+    ReasonCode.DISQUALIFIER_DUI: ("dui", "driving while intoxicated", "intoxicat"),
+}
+
+
+def _codes_without_their_facts(result: RecommendationResult) -> list[ReasonCode]:
+    rationale = result.decision.rationale.lower()
+    return [
+        code
+        for code in result.decision.reason_codes
+        if not any(word in rationale for word in FACT_WORDS[code])
+    ]
+
+
+@pytest.mark.slow
+@pytest.mark.eval
+def test_real_recommendation_rationale_names_the_facts_behind_each_reason_code(
+    real_llm: LLMClient,
+):
+    # REFER_INPUTS refers for one undisclosed speeding ticket (MATERIAL_DISCREPANCY).
+    assert _codes_without_their_facts(_run(REFER_INPUTS, llm=real_llm)) == []

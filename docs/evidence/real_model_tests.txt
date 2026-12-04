@@ -1,0 +1,40 @@
+============================= test session starts ==============================
+collecting ... collected 1323 items / 1318 deselected / 5 selected
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred PASSED [ 20%]
+tests/unit/agents/test_enrichment.py::test_real_enrichment_maps_an_undisclosed_mvr_speeding_ticket_to_a_discrepancy PASSED [ 40%]
+tests/unit/agents/test_intake.py::test_real_intake_extracts_the_vin PASSED [ 60%]
+tests/unit/agents/test_recommendation.py::test_real_recommendation_rationale_names_the_facts_behind_each_reason_code PASSED [ 80%]
+tests/unit/agents/test_risk_scoring.py::test_real_risk_scoring_keeps_its_adjustment_within_the_bound PASSED [100%]
+
+=============================== warnings summary ===============================
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Items 'device_code', 'user_code', 'verification_uri' on TypedDict class '_DeviceCode' are using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Items 'access_token', 'error' on TypedDict class '_AccessTokenPoll' are using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Items 'access_type_sku', 'chat_enabled', 'endpoints' on TypedDict class '_CopilotUserPayload' are using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Items 'device_code', 'user_code', 'verification_uri', 'expires_in', 'interval' on TypedDict class '_DeviceCodePayload' are using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Items 'access_token', 'error', 'error_description', 'interval' on TypedDict class '_AccessTokenPollPayload' are using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Item 'login' on TypedDict class '_GithubUserPayload' is using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+tests/graph/test_full_pipeline.py::test_real_pipeline_approves_app_0001_at_preferred
+  .venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:1574: UserWarning: Item 'api' on TypedDict class '_CopilotEndpointsPayload' is using the `ReadOnly` qualifier. Pydantic will not protect items from any mutation on dictionary instances.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=============== 5 passed, 1318 deselected, 7 warnings in 15.82s ================

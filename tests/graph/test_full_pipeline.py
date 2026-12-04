@@ -403,3 +403,12 @@ def test_invariant_no_eligible_person_is_denied(fake: str, case_id: str):
     )
 
     assert not (_eligible(case) and _outcome(case) is Outcome.DENY)
+
+
+# ---------- real model (slow, paid) ----------
+@pytest.mark.slow
+@pytest.mark.eval
+def test_real_pipeline_approves_app_0001_at_preferred(real_llm: LLMClient):
+    case = run_case(raw("APP-0001"), deps(real_llm, InMemoryCaseRepository()))
+
+    assert (_outcome(case), _tier(case)) == (Outcome.APPROVE, Tier.PREFERRED)
