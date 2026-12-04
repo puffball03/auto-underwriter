@@ -1,0 +1,15 @@
+Mode: live (Foundry via LiteLLM)
+
+Case APP-0005
+step             agent                  att status        ms  tokens      cost   litellm
+----------------------------------------------------------------------------------------
+intake           intake_agent             1 ok        1743.7    2946  0.000422  0.000422
+enrichment       enrichment_agent         1 ok        1310.2    1256  0.000197  0.000197
+eligibility      eligibility              1 ok           0.3       0         -         -
+risk_assessment  risk_scoring_agent       1 ok        1934.2    1232  0.004088  0.004088
+recommendation   recommendation_agent     1 ok        2548.3    1148  0.004432  0.004432
+----------------------------------------------------------------------------------------
+total                                                           6582  0.009139  0.009139
+difference (ours - litellm): +0.000000
+pricing as of 2026-12-03 (https://platform.claude.com/docs/en/about-claude/pricing)
+APP-0005: refer (preferred) - HOUSEHOLD_DRIVER_INELIGIBLE
