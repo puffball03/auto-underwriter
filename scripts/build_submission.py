@@ -20,7 +20,6 @@ from PIL import Image as PILImage
 from pygments import highlight
 from pygments.formatters import ImageFormatter
 from pygments.lexers import (
-    JsonLexer,
     MarkdownLexer,
     PythonLexer,
     TextLexer,
@@ -44,7 +43,6 @@ from reportlab.platypus import (
 ROOT = Path(__file__).parents[1]
 OUT = ROOT / "submission" / "auto-underwriter-submission.pdf"
 REPO_URL = "https://github.com/puffball03/auto-underwriter"
-CI_RUN = "47406035192"
 WIDTH = letter[0] - 1.4 * inch
 MAX_HEIGHT = letter[1] - 2.6 * inch
 CHUNK = 58  # lines per image, so one image fits on a page with its caption
@@ -157,14 +155,19 @@ def _image(text: str, lexer: object, start: int | None, terminal_style: bool) ->
     return Image(BytesIO(png), width=width * scale, height=height * scale)
 
 
-def shot(item: Shot, caption: str) -> list[object]:
-    """One or more images (long sources are split), each kept with its caption."""
+def shot(item: Shot, caption: str, first_chunk: int = CHUNK) -> list[object]:
+    """One or more images (long sources are split), each kept with its caption.
+
+    ``first_chunk`` shortens the first image so it fits under whatever precedes it on the page.
+    """
     lines = item.text.splitlines()
-    parts = [lines[i : i + CHUNK] for i in range(0, len(lines), CHUNK)] or [[""]]
+    head, rest = lines[:first_chunk], lines[first_chunk:]
+    parts = [head, *(rest[i : i + CHUNK] for i in range(0, len(rest), CHUNK))] if lines else [[""]]
     flow: list[object] = []
     is_terminal = isinstance(item.lexer, TextLexer)
     for index, part in enumerate(parts):
-        start = None if item.start is None else item.start + index * CHUNK
+        offset = 0 if index == 0 else first_chunk + (index - 1) * CHUNK
+        start = None if item.start is None else item.start + offset
         label = item.title + (f" (part {index + 1} of {len(parts)})" if len(parts) > 1 else "")
         text = f"<b>{label}</b> · {caption}" if label else caption
         flow.append(
@@ -180,18 +183,85 @@ def section(number: int, title: str, intro: str) -> list[object]:
 
 
 # ---------- content ----------
-def test_names(*paths: str) -> str:
-    out = sh("uv", "run", "pytest", "--collect-only", "-q", "-p", "no:randomly", *paths)
-    rows, current = [], None
+BEHAVIOUR = (
+    (
+        "intake",
+        (
+            "test_intake_missing_vin_returns_null_not_guess",
+            "test_intake_missing_required_field_produces_the_reason_code",
+            "test_intake_canonicalizes_a_lowercase_spaced_vin",
+        ),
+        "A missing value is flagged, never guessed; normalization is checked in code.",
+    ),
+    (
+        "enrichment",
+        (
+            "test_enrichment_undisclosed_mvr_event_is_a_material_discrepancy",
+            "test_enrichment_claims_exhausted_continues_with_claims_unavailable",
+            "test_enrichment_with_nothing_to_map_never_calls_the_llm",
+        ),
+        "Discrepancies are computed in code; a partial outage degrades instead of failing.",
+    ),
+    (
+        "risk_scoring",
+        (
+            "test_risk_scoring_base_score_ignores_the_models_adjustment",
+            "test_risk_scoring_out_of_bounds_after_repair_clamps_to_the_bound",
+            "test_risk_scoring_out_of_bounds_twice_never_escalates",
+        ),
+        "Code owns the base score; the model's adjustment is bounded and clamped.",
+    ),
+    (
+        "recommendation",
+        (
+            "test_recommendation_conflicting_model_cannot_overturn_a_deny",
+            "test_recommendation_runs_on_a_deny_with_no_risk_input",
+            "test_recommendation_refer_attaches_the_code_built_checklist",
+        ),
+        "The policy decides the outcome; the model only explains it.",
+    ),
+)
+
+
+def tests_shot(path: str, names: tuple[str, ...]) -> Shot:
+    """Several test functions from one file, each headed by its location."""
+    lines = read(path).splitlines()
+    parts = []
+    for name in names:
+        first, last = node_lines(path, name)
+        parts += [f"# {path}:{first}", *lines[first - 1 : last], ""]
+    return Shot("\n".join(parts).rstrip(), PythonLexer(), None, path)
+
+
+def _noise(line: str) -> bool:
+    """Blank lines and pytest banners, except the final "N passed" line."""
+    banner = line.startswith(("collecting", "=====")) and "passed" not in line
+    return banner or not line.strip()
+
+
+def agent_test_run() -> str:
+    out = sh(
+        "uv",
+        "run",
+        "pytest",
+        "tests/unit/agents",
+        "-v",
+        "-m",
+        "not slow",
+        "-p",
+        "no:randomly",
+        "--no-header",
+        "-W",
+        "ignore",
+    )
+    rows = []
     for line in out.splitlines():
-        if "::" not in line:
+        if "::" in line:
+            line = line.split(" [", 1)[0].replace("tests/unit/agents/", "")
+        elif _noise(line):
             continue
-        file, name = line.split("::", 1)
-        if file != current:
-            rows += ["", f"{file}"]
-            current = file
-        rows.append(f"  {name}")
-    return "\n".join(rows).strip()
+        rows.append(line)
+    return "\n".join(rows)
 
 
 def git_timeline() -> str:
@@ -219,11 +289,6 @@ def git_timeline() -> str:
         + "\n\n$ git log --diff-filter=A -- docs/design.md src/underwriting/agents/\n"
         + added.strip()
     )
-
-
-def first_record(path: str) -> str:
-    record = json.loads(read(path).splitlines()[0])
-    return json.dumps(record, indent=2)
 
 
 def full_trace(path: str) -> str:
@@ -280,8 +345,8 @@ def story() -> list[object]:
             "with their real line numbers, and terminal output from the saved traces, the evidence "
             "files, git and the GitHub CLI. The five traces in sections 5 and 7 and the real-model "
             "test run were rerun live at this commit on 2026-12-04, so applicant PII in them is "
-            "hashed. Section 6 analyses 24 earlier live runs from before PII hashing was added; "
-            "hashing changes no timings or token counts.",
+            "hashed. Section 6 analyses 24 earlier live runs; their saved traces were redacted "
+            "afterwards with the same Redactor, which changes no timing, token count or table.",
             CAPTION,
         ),
     ]
@@ -343,22 +408,14 @@ def story() -> list[object]:
     ):
         flow += shot(defs(path, name), f"Real twin. {what}")
     flow += [Paragraph("Fake-backed tests", H2)]
+    for agent, names, what in BEHAVIOUR:
+        flow += shot(
+            tests_shot(f"tests/unit/agents/test_{agent}.py", names),
+            f"Fake-backed {agent.replace('_', ' ')} tests. {what}",
+        )
     flow += shot(
-        defs(
-            "tests/unit/agents/test_intake.py", *_first_tests("tests/unit/agents/test_intake.py", 4)
-        ),
-        "Fake-backed intake tests: a stub LLM client returns canned output; one assert per test.",
-    )
-    flow += shot(
-        defs(
-            "tests/unit/agents/test_risk_scoring.py",
-            *_first_tests("tests/unit/agents/test_risk_scoring.py", 4),
-        ),
-        "Fake-backed risk scoring tests: code computes the base score; the model only adjusts it.",
-    )
-    flow += shot(
-        terminal(test_names("tests/unit/agents"), "pytest --collect-only tests/unit/agents"),
-        "The collected agent test names, read as the agents' specification.",
+        terminal(agent_test_run(), "uv run pytest tests/unit/agents -v -m 'not slow'"),
+        "Every fake-backed agent test passing; the names read as the agents' specification.",
     )
 
     # 3
@@ -371,7 +428,8 @@ def story() -> list[object]:
     )
     flow += shot(
         code("src/underwriting/graph/state.py"),
-        "Graph state: the case record plus the run's errors.",
+        "Graph state: the case record every node upserts, plus the raw form, the case budget's "
+        "start and the driver histories enrichment hands to eligibility.",
     )
     flow += shot(
         code("src/underwriting/graph/build.py", 38),
@@ -417,6 +475,10 @@ def story() -> list[object]:
         "input, output, duration, tokens, cost.",
     )
     flow += shot(
+        defs("src/underwriting/tracing/redaction.py", "Redactor"),
+        "PII redaction: langsmith runs this over every span's inputs and outputs before export.",
+    )
+    flow += shot(
         code(
             "src/underwriting/adapters/litellm_client.py",
             *_method_lines(
@@ -438,16 +500,6 @@ def story() -> list[object]:
         "there is something to map: APP-0001's records are clean, so its enrichment step uses "
         "0 tokens, while APP-0003 and APP-0005 show its Haiku call.",
     )
-    flow += shot(
-        Shot(
-            first_record("traces/APP-0001.jsonl"),
-            JsonLexer(),
-            None,
-            "traces/APP-0001.jsonl, first record",
-        ),
-        "The course format, pretty-printed: one record (intake) with agent, input, output, "
-        "duration, tokens, cost and timestamp. PII is hashed before export.",
-    )
     for case, label in (
         ("APP-0001", "approve"),
         ("APP-0003", "deny, risk scoring skipped"),
@@ -461,6 +513,7 @@ def story() -> list[object]:
         flow += shot(
             terminal(full_trace(f"traces/{case}.jsonl"), f"traces/{case}.jsonl"),
             f"{case}: full trace, every step.",
+            first_chunk=28,
         )
 
     # 6
@@ -548,18 +601,6 @@ def _without_warnings(text: str) -> str:
     )
 
 
-def _first_tests(path: str, count: int) -> list[str]:
-    tree = ast.parse(read(path))
-    names = [
-        n.name
-        for n in tree.body
-        if isinstance(n, ast.FunctionDef)
-        and n.name.startswith("test_")
-        and not n.name.startswith("test_real_")
-    ]
-    return names[:count]
-
-
 def _method_lines(path: str, cls: str, method: str) -> tuple[int, int]:
     tree = ast.parse(read(path))
     for node in tree.body:
@@ -568,6 +609,32 @@ def _method_lines(path: str, cls: str, method: str) -> tuple[int, int]:
                 if isinstance(item, ast.FunctionDef) and item.name == method:
                     return item.lineno, item.end_lineno or item.lineno
     raise SystemExit(f"{cls}.{method} not found")
+
+
+def _ci_run() -> str:
+    """The CI run for the commit being documented: the latest run on HEAD, which must be green."""
+    head = sh("git", "rev-parse", "HEAD").strip()
+    runs = json.loads(
+        sh(
+            "gh",
+            "run",
+            "list",
+            "--workflow",
+            "ci.yml",
+            "--commit",
+            head,
+            "--json",
+            "databaseId,conclusion",
+            "-L",
+            "1",
+        )
+    )
+    if not runs or runs[0]["conclusion"] != "success":
+        raise SystemExit(f"no green CI run for {head[:7]} yet: merge to main and let CI finish")
+    return str(runs[0]["databaseId"])
+
+
+CI_RUN = _ci_run()
 
 
 def _ci_text() -> str:
