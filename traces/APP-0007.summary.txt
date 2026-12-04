@@ -4,16 +4,16 @@ FAULT_INJECTION=risk_scoring:timeout:APP-0007:always
 Case APP-0007
 step             agent                  att status        ms  tokens      cost   litellm
 ----------------------------------------------------------------------------------------
-intake           intake_agent             1 ok        2948.3    3040  0.000525  0.000525
-enrichment       enrichment_agent         1 ok         307.6       0         -         -
-eligibility      eligibility              1 ok           0.2       0         -         -
-risk_assessment  risk_scoring_agent       3 error      970.1       0         -         -
-  risk_scoring.attempt 1 ✗ timeout  1.8 ms
-  risk_scoring.attempt 2 ✗ timeout  1.6 ms  after 132 ms backoff
-  risk_scoring.attempt 3 ✗ timeout  2.1 ms  after 826 ms backoff
+intake           intake_agent             1 ok        2869.0    3044  0.000527  0.000527
+enrichment       enrichment_agent         1 ok         308.5       0         -         -
+eligibility      eligibility              1 ok           0.3       0         -         -
+risk_assessment  risk_scoring_agent       3 error      829.1       0         -         -
+  risk_scoring.attempt 1 ✗ timeout  2.0 ms
+  risk_scoring.attempt 2 ✗ timeout  2.0 ms  after 34 ms backoff
+  risk_scoring.attempt 3 ✗ timeout  1.7 ms  after 779 ms backoff
 escalation       escalate_to_human        1 ok           0.2       0         -         -
 ----------------------------------------------------------------------------------------
-total                                                           3040  0.000525  0.000525
+total                                                           3044  0.000527  0.000527
 difference (ours - litellm): +0.000000
 pricing as of 2026-12-03 (https://platform.claude.com/docs/en/about-claude/pricing)
 APP-0007: refer - ESCALATED_RISK_SCORING_TIMEOUT
